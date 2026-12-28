@@ -1,0 +1,1066 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  SALES
+}
+
+enum AssignmentReason {
+  MANUAL
+  BULK
+  IMPORT
+  CAMPAIGN
+}
+
+enum ProspectExportFormat {
+  CSV
+  XLSX
+}
+
+enum ProspectExportStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum ProspectStatus {
+  NEW
+  IN_PROGRESS
+  CONTACTED
+  REPLIED
+  NOT_INTERESTED
+  DO_NOT_CONTACT
+}
+
+enum ProspectEmailStatus {
+  UNVERIFIED
+  LIKELY
+  VALID
+  CONFIRMED
+  ACCEPT_ALL
+  WEBMAIL
+  DISPOSABLE
+  ROLE
+  UNKNOWN
+  INVALID
+  BOUNCED
+}
+
+enum ProspectEmailProvenance {
+  IMPORTED
+  PATTERN_INFERRED
+  PROVIDER_FOUND
+  MANUAL
+  CONFIRMED
+}
+
+enum EmailVerificationStage {
+  LOCAL
+  PROVIDER
+}
+
+enum EmailCandidateGenerationMethod {
+  PATTERN
+  GROUP_PATTERN
+  GLOBAL_FALLBACK
+  PROVIDER_FINDER
+  AI_SUGGESTED
+  MANUAL
+}
+
+enum EmailCandidateLabel {
+  LIKELY
+  POSSIBLE
+  LOW
+}
+
+enum EmailCandidateStatus {
+  PROPOSED
+  SELECTED
+  REJECTED
+  PROMOTED
+}
+
+enum ProspectEmailSource {
+  IMPORTED
+  GENERATED
+  CONFIRMED
+}
+
+enum ActivityType {
+  EMAIL_SENT
+  EMAIL_RECEIVED
+  CALL
+  MEETING
+  NOTE
+  STATUS_CHANGE
+  ASSIGNED
+  EMAIL_CONFIRMED
+  EMAIL_ENRICHED
+  MERGED
+}
+
+enum ImportStatus {
+  UPLOADING
+  ANALYZING
+  MAPPING
+  VALIDATING
+  REVIEW
+  IMPORTING
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+  ROLLED_BACK
+}
+
+enum ImportFileStatus {
+  UPLOADING
+  UPLOADED
+  SCANNING
+  EXTRACTING
+  ANALYZING
+  ANALYZED
+  FAILED
+}
+
+enum ImportStagingRowStatus {
+  VALID
+  ERROR
+  SKIPPED
+  DUPLICATE_IN_IMPORT
+  MATCH_EXISTING
+  POSSIBLE_DUPLICATE
+  NEW
+}
+
+enum ProspectIdentifierType {
+  EMAIL
+  LINKEDIN
+  PHONE
+  EXTERNAL_ID
+}
+
+enum DuplicateCandidateStatus {
+  OPEN
+  MERGED
+  NOT_DUPLICATE
+  IGNORED
+}
+
+enum OrganizationType {
+  GROUP
+  COMPANY
+  SCHOOL
+  UNIVERSITY
+  GOVERNMENT
+  NONPROFIT
+  OTHER
+}
+
+enum OrganizationDomainType {
+  PRIMARY_EMAIL
+  SECONDARY_EMAIL
+  REGIONAL
+  WEBSITE_ONLY
+  LEGACY
+  UNKNOWN
+}
+
+enum OrganizationDomainSource {
+  EMAIL_EVIDENCE
+  WEBSITE
+  IMPORT_COLUMN
+  MANUAL
+  MERGE
+}
+
+enum DomainEvidenceType {
+  PROSPECT_EMAIL
+  WEBSITE_MATCH
+  MANUAL
+  IMPORT_COLUMN
+  REDIRECT
+}
+
+enum OrganizationAliasSource {
+  IMPORT
+  MANUAL
+  MERGE
+}
+
+enum MxProvider {
+  GOOGLE
+  MICROSOFT
+  ZOHO
+  MIMECAST
+  PROOFPOINT
+  OTHER
+}
+
+enum OrgDuplicateCandidateStatus {
+  OPEN
+  MERGED
+  NOT_DUPLICATE
+}
+
+enum EmailPatternStatus {
+  ACTIVE
+  WEAK
+  STALE
+  CONFLICTED
+}
+
+enum PatternEvidenceSource {
+  IMPORTED
+  VERIFIED
+  CONFIRMED
+  BOUNCED_NEGATIVE
+  PROVIDER
+}
+
+enum PatternAnalysisTrigger {
+  IMPORT
+  CONFIRM
+  MANUAL
+  NIGHTLY
+  MERGE
+}
+
+enum AiCallPurpose {
+  NAME_INTERPRETATION
+  CONFLICTING_EVIDENCE
+  DOMAIN_RESOLUTION
+  EXPLAIN
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         UserRole
+  canExport    Boolean  @default(false)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  assignedProspects      Prospect[]           @relation("ProspectAssignee")
+  campaignProspectAssign CampaignProspect[]   @relation("CampaignProspectAssignee")
+  activities             Activity[]
+  auditLogs         AuditLog[]
+  importsCreated    Import[]         @relation("ImportCreator")
+  mappingTemplates  MappingTemplate[]
+  customFieldDefs      CustomFieldDef[]
+  duplicateReviews     DuplicateCandidate[]
+  mergeLogs            MergeLog[]
+  orgDuplicateReviews  OrgDuplicateCandidate[]
+  orgMergeLogs         OrgMergeLog[]
+  domainEvidence       DomainEvidence[]
+  prospectAssignments  ProspectAssignment[] @relation("AssignmentAssignee")
+  assignmentsCreated   ProspectAssignment[] @relation("AssignmentBy")
+  prospectExports      ProspectExport[]
+  emailVerifications   EmailVerification[]
+}
+
+model ProspectAssignment {
+  id           String           @id @default(uuid()) @db.Uuid
+  prospectId   String           @db.Uuid
+  assignedToId String?          @db.Uuid
+  assignedById String           @db.Uuid
+  reason       AssignmentReason
+  startedAt    DateTime         @default(now())
+  endedAt      DateTime?
+
+  prospect   Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  assignedTo User?    @relation("AssignmentAssignee", fields: [assignedToId], references: [id])
+  assignedBy User     @relation("AssignmentBy", fields: [assignedById], references: [id])
+
+  @@index([prospectId, startedAt(sort: Desc)])
+  @@index([assignedToId, endedAt])
+}
+
+model ProspectExport {
+  id              String               @id @default(uuid()) @db.Uuid
+  userId          String               @db.Uuid
+  format          ProspectExportFormat
+  status          ProspectExportStatus @default(PENDING)
+  rowCount        Int                  @default(0)
+  filePath        String?
+  filterSummary   Json                 @default("{}")
+  options         Json                 @default("{}")
+  errorMessage    String?
+  backgroundJobId String?              @db.Uuid
+  expiresAt       DateTime
+  createdAt       DateTime             @default(now())
+  completedAt     DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([expiresAt])
+}
+
+model Organization {
+  id             String           @id @default(uuid()) @db.Uuid
+  name           String
+  normalizedName String
+  /// Deprecated mirror of primary OrganizationDomain.domain — kept for backward compatibility.
+  domain         String?          @unique
+  type           OrganizationType @default(COMPANY)
+  parentId       String?          @db.Uuid
+  country        String?
+  city           String?
+  industry       String?
+  sizeRange      String?
+  website        String?
+  address        String?
+  mergedIntoId   String?          @db.Uuid
+  mergedAt       DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  parent     Organization?  @relation("OrgHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children   Organization[] @relation("OrgHierarchy")
+  mergedInto Organization?  @relation("OrgMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom Organization[] @relation("OrgMerge")
+
+  prospects           Prospect[]
+  emailPatterns       EmailPattern[]
+  emailCandidates     EmailCandidate[]
+  patternAnalysisRuns PatternAnalysisRun[]
+  orgDomains          OrganizationDomain[]
+  aliases        OrganizationAlias[]
+  duplicateAsA   OrgDuplicateCandidate[] @relation("OrgDupA")
+  duplicateAsB   OrgDuplicateCandidate[] @relation("OrgDupB")
+  mergeLogsSurvivor OrgMergeLog[] @relation("OrgMergeSurvivor")
+  mergeLogsMerged   OrgMergeLog[] @relation("OrgMergeMerged")
+
+  @@index([normalizedName])
+  @@index([industry])
+  @@index([parentId])
+  @@index([mergedIntoId])
+}
+
+model OrganizationDomain {
+  id              String                   @id @default(uuid()) @db.Uuid
+  organizationId  String                   @db.Uuid
+  domain          String                   @unique
+  type            OrganizationDomainType   @default(UNKNOWN)
+  isPrimary       Boolean                  @default(false)
+  isCurrent       Boolean                  @default(true)
+  manualPrimary   Boolean                  @default(false)
+  hasMx           Boolean?
+  mxProvider      MxProvider?
+  isCatchAll           Boolean?
+  catchAllDetectedAt   DateTime?
+  emailCount           Int                      @default(0)
+  firstSeenAt     DateTime?
+  lastSeenAt      DateTime?
+  lastCheckedAt   DateTime?
+  source          OrganizationDomainSource
+  confidence      Float                    @default(1)
+  notes           String?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  evidence     DomainEvidence[]
+  emailPatterns EmailPattern[]
+  emailCandidates EmailCandidate[]
+
+  @@index([organizationId])
+}
+
+model DomainEvidence {
+  id                   String              @id @default(uuid()) @db.Uuid
+  organizationDomainId String              @db.Uuid
+  type                 DomainEvidenceType
+  prospectEmailId      String?             @db.Uuid
+  importId             String?             @db.Uuid
+  userId               String?             @db.Uuid
+  detail               Json                @default("{}")
+  createdAt            DateTime            @default(now())
+
+  organizationDomain OrganizationDomain @relation(fields: [organizationDomainId], references: [id], onDelete: Cascade)
+  prospectEmail      ProspectEmail?     @relation(fields: [prospectEmailId], references: [id], onDelete: SetNull)
+  import             Import?            @relation(fields: [importId], references: [id], onDelete: SetNull)
+  user               User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationDomainId])
+}
+
+model OrganizationAlias {
+  id             String                @id @default(uuid()) @db.Uuid
+  organizationId String                @db.Uuid
+  name           String
+  normalizedName String
+  source         OrganizationAliasSource
+  createdAt      DateTime              @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, normalizedName])
+  @@index([normalizedName])
+}
+
+model OrgDuplicateCandidate {
+  id           String                      @id @default(uuid()) @db.Uuid
+  orgAId       String                      @db.Uuid
+  orgBId       String                      @db.Uuid
+  score        Int
+  reasons      Json
+  status       OrgDuplicateCandidateStatus @default(OPEN)
+  reviewedById String?                     @db.Uuid
+  reviewedAt   DateTime?
+  createdAt    DateTime                    @default(now())
+
+  orgA       Organization @relation("OrgDupA", fields: [orgAId], references: [id], onDelete: Cascade)
+  orgB       Organization @relation("OrgDupB", fields: [orgBId], references: [id], onDelete: Cascade)
+  reviewedBy User?        @relation(fields: [reviewedById], references: [id])
+
+  @@unique([orgAId, orgBId])
+  @@index([status, score(sort: Desc)])
+}
+
+model OrgMergeLog {
+  id             String    @id @default(uuid()) @db.Uuid
+  survivorId     String    @db.Uuid
+  mergedId       String    @db.Uuid
+  fieldChoices   Json
+  movedRecords   Json
+  snapshotBefore Json
+  mergedById     String    @db.Uuid
+  createdAt      DateTime  @default(now())
+  undoneAt       DateTime?
+
+  survivor Organization @relation("OrgMergeSurvivor", fields: [survivorId], references: [id])
+  merged   Organization @relation("OrgMergeMerged", fields: [mergedId], references: [id])
+  mergedBy User         @relation(fields: [mergedById], references: [id])
+
+  @@index([survivorId])
+  @@index([mergedId])
+}
+
+model Prospect {
+  id                 String          @id @default(uuid()) @db.Uuid
+  firstName          String
+  lastName           String
+  fullName           String
+  normalizedFirst    String
+  normalizedLast     String
+  normalizedFullName String?
+  dedupKey           String?
+  title              String?
+  organizationId     String?         @db.Uuid
+  schoolName         String?
+  linkedinUrl        String?
+  normalizedLinkedin String?
+  location           String?
+  city               String?
+  address            String?
+  country            String?
+  seniority          String?
+  linkedinLabel      String?
+  visitType          String?
+  isPublisher        Boolean?
+  isAttendee         Boolean?
+  detail1            String?         @db.Text
+  detail2            String?         @db.Text
+  initialChannel     String?
+  outreachEmailAccount String?
+  sourceDate         DateTime?
+  customFields       Json            @default("{}")
+  status             ProspectStatus  @default(NEW)
+  assignedToId       String?         @db.Uuid
+  notes              String?
+  sourceFile         String?
+  sourceSheet        String?
+  sourceRow          Int?
+  raw                Json?
+  sources            Json?
+  importId           String?         @db.Uuid
+  mergedIntoId       String?         @db.Uuid
+  mergedAt           DateTime?
+  version            Int             @default(1)
+  deletedAt          DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  organization Organization?  @relation(fields: [organizationId], references: [id])
+  assignedTo   User?          @relation("ProspectAssignee", fields: [assignedToId], references: [id])
+  import       Import?        @relation(fields: [importId], references: [id])
+  emails            ProspectEmail[]
+  activities        Activity[]
+  campaignProspects CampaignProspect[]
+  identifiers       ProspectIdentifier[]
+  duplicateAsA      DuplicateCandidate[] @relation("DuplicateProspectA")
+  duplicateAsB      DuplicateCandidate[] @relation("DuplicateProspectB")
+  mergedInto        Prospect?            @relation("ProspectMerge", fields: [mergedIntoId], references: [id])
+  mergedFrom        Prospect[]           @relation("ProspectMerge")
+  mergeLogsSurvivor MergeLog[]           @relation("MergeSurvivor")
+  mergeLogsMerged   MergeLog[]           @relation("MergeMerged")
+  assignmentHistory ProspectAssignment[]
+  patternEvidence   PatternEvidence[]
+  emailCandidates   EmailCandidate[]
+
+  @@index([normalizedFirst])
+  @@index([normalizedLast])
+  @@index([normalizedFullName])
+  @@index([dedupKey])
+  @@index([mergedIntoId])
+  @@index([importId])
+  @@index([seniority])
+  @@index([visitType])
+}
+
+model ProspectIdentifier {
+  id              String                 @id @default(uuid()) @db.Uuid
+  prospectId      String                 @db.Uuid
+  type            ProspectIdentifierType
+  value           String
+  normalizedValue String
+  source          String?
+  createdAt       DateTime               @default(now())
+
+  prospect Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+
+  @@unique([type, normalizedValue])
+  @@index([prospectId])
+}
+
+model DuplicateCandidate {
+  id           String                   @id @default(uuid()) @db.Uuid
+  prospectAId  String                   @db.Uuid
+  prospectBId  String                   @db.Uuid
+  score        Int
+  reasons      Json
+  status       DuplicateCandidateStatus @default(OPEN)
+  detectedBy   String?
+  reviewedById String?                  @db.Uuid
+  reviewedAt   DateTime?
+  createdAt    DateTime                 @default(now())
+
+  prospectA Prospect @relation("DuplicateProspectA", fields: [prospectAId], references: [id], onDelete: Cascade)
+  prospectB Prospect @relation("DuplicateProspectB", fields: [prospectBId], references: [id], onDelete: Cascade)
+  reviewedBy User?   @relation(fields: [reviewedById], references: [id])
+
+  @@unique([prospectAId, prospectBId])
+  @@index([status, score(sort: Desc)])
+}
+
+model MergeLog {
+  id             String    @id @default(uuid()) @db.Uuid
+  survivorId     String    @db.Uuid
+  mergedId       String    @db.Uuid
+  fieldChoices   Json
+  movedRecords   Json
+  snapshotBefore Json
+  mergedById     String    @db.Uuid
+  createdAt      DateTime  @default(now())
+  undoneAt       DateTime?
+
+  survivor Prospect @relation("MergeSurvivor", fields: [survivorId], references: [id])
+  merged   Prospect @relation("MergeMerged", fields: [mergedId], references: [id])
+  mergedBy User     @relation(fields: [mergedById], references: [id])
+
+  @@index([survivorId])
+  @@index([mergedId])
+}
+
+model ProspectEmail {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  prospectId         String                   @db.Uuid
+  email              String
+  normalizedEmail    String
+  status             ProspectEmailStatus      @default(UNVERIFIED)
+  source             ProspectEmailSource
+  provenance         ProspectEmailProvenance  @default(IMPORTED)
+  pattern            String?
+  score              Float?
+  isPrimary          Boolean                  @default(false)
+  verifiedAt         DateTime?
+  lastVerifiedAt     DateTime?
+  nextVerifyAt       DateTime?
+  verificationCount  Int                      @default(0)
+  verifyDetails      Json?
+  importId           String?                  @db.Uuid
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+
+  prospect         Prospect            @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  import           Import?             @relation(fields: [importId], references: [id], onDelete: SetNull)
+  domainEvidence   DomainEvidence[]
+  patternEvidence  PatternEvidence[]
+  verifications    EmailVerification[]
+  promotedFrom     EmailCandidate[]
+
+  @@unique([prospectId, normalizedEmail])
+  @@index([normalizedEmail])
+  @@index([importId])
+  @@index([nextVerifyAt])
+  @@index([status])
+}
+
+model EmailVerification {
+  id              String                 @id @default(uuid()) @db.Uuid
+  prospectEmailId String?                @db.Uuid
+  email           String
+  stage           EmailVerificationStage
+  provider        String
+  result          ProspectEmailStatus
+  subChecks       Json                   @default("{}")
+  score           Int?
+  rawResponse     Json?
+  costCredits     Float                  @default(0)
+  durationMs      Int                    @default(0)
+  requestedById   String?                @db.Uuid
+  jobId           String?                @db.Uuid
+  createdAt       DateTime               @default(now())
+
+  prospectEmail ProspectEmail? @relation(fields: [prospectEmailId], references: [id], onDelete: SetNull)
+  requestedBy   User?          @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([prospectEmailId, createdAt(sort: Desc)])
+  @@index([email, createdAt(sort: Desc)])
+  @@index([createdAt])
+  @@index([jobId])
+  @@index([provider, createdAt])
+}
+
+model DomainCache {
+  domain     String    @id
+  hasMx      Boolean   @default(false)
+  mxHosts    Json      @default("[]")
+  isCatchAll Boolean?
+  resolves   Boolean   @default(false)
+  checkedAt  DateTime
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+model EmailCandidate {
+  id                   String                         @id @default(uuid()) @db.Uuid
+  prospectId           String                         @db.Uuid
+  organizationId       String?                        @db.Uuid
+  organizationDomainId String?                        @db.Uuid
+  email                String
+  normalizedEmail      String
+  patternId            String?                        @db.Uuid
+  generationMethod     EmailCandidateGenerationMethod
+  scores               Json                           @default("{}")
+  plausibility         Int
+  label                EmailCandidateLabel
+  whyText              String                         @db.Text
+  evidenceRefs         Json                           @default("[]")
+  status               EmailCandidateStatus           @default(PROPOSED)
+  promotedEmailId      String?                        @db.Uuid
+  finderProvider       String?
+  aiNote               String?                        @db.Text
+  aiInfluenced         Boolean                        @default(false)
+  createdAt            DateTime                       @default(now())
+  updatedAt            DateTime                       @updatedAt
+
+  prospect           Prospect            @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  organization       Organization?       @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  organizationDomain OrganizationDomain? @relation(fields: [organizationDomainId], references: [id], onDelete: SetNull)
+  pattern            EmailPattern?       @relation(fields: [patternId], references: [id], onDelete: SetNull)
+  promotedEmail      ProspectEmail?      @relation(fields: [promotedEmailId], references: [id], onDelete: SetNull)
+
+  @@unique([prospectId, normalizedEmail])
+  @@index([prospectId, status])
+  @@index([normalizedEmail])
+}
+
+model EnrichmentAttempt {
+  id            String   @id @default(uuid()) @db.Uuid
+  prospectId    String?  @db.Uuid
+  provider      String
+  found         Boolean  @default(false)
+  email         String?
+  costCredits   Float    @default(0)
+  requestedById String?  @db.Uuid
+  jobId         String?  @db.Uuid
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([prospectId])
+  @@index([jobId])
+}
+
+model EngineEvaluationRun {
+  id                  String    @id @default(uuid()) @db.Uuid
+  startedAt           DateTime  @default(now())
+  finishedAt          DateTime?
+  sampleSize          Int       @default(0)
+  top1Hits            Int       @default(0)
+  top3Hits            Int       @default(0)
+  missed              Int       @default(0)
+  byLabel             Json      @default("{}")
+  byPatternStatus     Json      @default("{}")
+  byMxProvider        Json      @default("{}")
+  suggestedThresholds Json?
+  aiComparison        Json?
+  createdAt           DateTime  @default(now())
+
+  @@index([startedAt(sort: Desc)])
+}
+
+model EmailPattern {
+  id                   String             @id @default(uuid()) @db.Uuid
+  organizationId       String             @db.Uuid
+  organizationDomainId String             @db.Uuid
+  domain               String
+  pattern              String
+  status               EmailPatternStatus @default(WEAK)
+  matchCount           Int                @default(0)
+  sampleSize           Int                @default(0)
+  recentMatchCount     Int                @default(0)
+  recentSampleSize     Int                @default(0)
+  confidence           Float              @default(0)
+  hasDigitsVariant     Boolean            @default(false)
+  firstObservedAt      DateTime?
+  lastObservedAt       DateTime?
+  lastComputedAt       DateTime?
+  inheritedFromOrgId   String?            @db.Uuid
+  notes                String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organizationDomain OrganizationDomain @relation(fields: [organizationDomainId], references: [id], onDelete: Cascade)
+  evidence           PatternEvidence[]
+  candidates         EmailCandidate[]
+
+  @@unique([organizationDomainId, pattern])
+  @@index([organizationId])
+  @@index([status])
+}
+
+model PatternEvidence {
+  id              String                @id @default(uuid()) @db.Uuid
+  patternId       String                @db.Uuid
+  prospectEmailId String?               @db.Uuid
+  prospectId      String                @db.Uuid
+  localPart       String
+  weight          Float
+  observedAt      DateTime
+  source          PatternEvidenceSource
+  isNegative      Boolean               @default(false)
+  createdAt       DateTime              @default(now())
+
+  pattern       EmailPattern  @relation(fields: [patternId], references: [id], onDelete: Cascade)
+  prospectEmail ProspectEmail? @relation(fields: [prospectEmailId], references: [id], onDelete: SetNull)
+  prospect      Prospect      @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+
+  @@index([patternId])
+  @@index([prospectEmailId])
+}
+
+model PatternAnalysisRun {
+  id                String                 @id @default(uuid()) @db.Uuid
+  organizationId    String                 @db.Uuid
+  startedAt         DateTime               @default(now())
+  finishedAt        DateTime?
+  samplesConsidered Int                    @default(0)
+  samplesExcluded   Json                   @default("{}")
+  resultSummary     Json                   @default("{}")
+  triggeredBy       PatternAnalysisTrigger
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, startedAt(sort: Desc)])
+}
+
+model Campaign {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  activities        Activity[]
+  campaignProspects CampaignProspect[]
+}
+
+model CampaignProspect {
+  campaignId   String   @db.Uuid
+  prospectId   String   @db.Uuid
+  assignedToId String?  @db.Uuid
+  addedAt      DateTime @default(now())
+
+  campaign   Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  prospect   Prospect  @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  assignedTo User?     @relation("CampaignProspectAssignee", fields: [assignedToId], references: [id])
+
+  @@id([campaignId, prospectId])
+  @@index([prospectId])
+  @@index([campaignId])
+}
+
+model Activity {
+  id           String       @id @default(uuid()) @db.Uuid
+  prospectId   String       @db.Uuid
+  userId       String       @db.Uuid
+  campaignId   String?      @db.Uuid
+  importId     String?      @db.Uuid
+  type         ActivityType
+  emailAccount String?
+  subject      String?
+  body         String?
+  occurredAt   DateTime
+  createdAt    DateTime     @default(now())
+
+  prospect Prospect  @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id])
+  campaign Campaign? @relation(fields: [campaignId], references: [id])
+  import   Import?   @relation(fields: [importId], references: [id], onDelete: SetNull)
+
+  @@index([prospectId, occurredAt(sort: Desc)])
+  @@index([importId, prospectId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  entityType String
+  entityId   String
+  action     String
+  oldValues  Json
+  newValues  Json
+  importId   String?  @db.Uuid
+  createdAt  DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id])
+  import Import? @relation(fields: [importId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([importId])
+}
+
+model AiCall {
+  id                 String        @id @default(uuid()) @db.Uuid
+  purpose            AiCallPurpose
+  provider           String
+  model              String
+  inputHash          String
+  promptDebug        Json?
+  outputJson         Json?
+  promptTokens       Int           @default(0)
+  completionTokens   Int           @default(0)
+  tokenUsage         Int           @default(0)
+  costUsd            Float         @default(0)
+  latencyMs          Int           @default(0)
+  success            Boolean
+  error              String?
+  candidateIds       Json          @default("[]")
+  cacheHit           Boolean       @default(false)
+  createdAt          DateTime      @default(now())
+  promptExpiresAt    DateTime?
+
+  @@index([createdAt])
+  @@index([inputHash, purpose])
+  @@index([promptExpiresAt])
+  @@index([purpose, createdAt])
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Import {
+  id                   String       @id @default(uuid()) @db.Uuid
+  name                 String
+  createdById          String       @db.Uuid
+  status               ImportStatus @default(UPLOADING)
+  totalRows            Int          @default(0)
+  processedRows        Int          @default(0)
+  currentStage         String?
+  stageStartedAt       DateTime?
+  newCount             Int          @default(0)
+  mergeCount           Int          @default(0)
+  conflictCount        Int          @default(0)
+  errorCount           Int          @default(0)
+  duplicateInFileCount Int          @default(0)
+  possibleDuplicateCount Int        @default(0)
+  skippedCount         Int          @default(0)
+  checkpoint           Json?
+  errorMessage         String?
+  defaultAssignedToId  String?  @db.Uuid
+  defaultCampaignId    String?  @db.Uuid
+  conflictRules        Json?
+  enrichAfterImport    Boolean      @default(false)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  completedAt          DateTime?
+
+  createdBy User         @relation("ImportCreator", fields: [createdById], references: [id])
+  files     ImportFile[]
+  prospects Prospect[]
+  stagingRows ImportStagingRow[]
+  auditLogs AuditLog[]
+  emailsAdded     ProspectEmail[]
+  activities      Activity[]
+  domainEvidence  DomainEvidence[]
+
+  @@index([createdById])
+  @@index([status])
+}
+
+model ImportStagingRow {
+  id              BigInt                 @id @default(autoincrement())
+  importId        String                 @db.Uuid
+  fileId          String                 @db.Uuid
+  sheetName       String
+  rowNumber       Int
+  raw             Json
+  normalized      Json
+  status          ImportStagingRowStatus @default(VALID)
+  matchProspectId String?                @db.Uuid
+  matchReason     String?
+  conflicts       Json?
+  errors          Json?
+  resolution      Json?
+  committed       Boolean                @default(false)
+  normEmail       String?
+  normLinkedin    String?
+  normOrgKey      String?
+  createdAt       DateTime               @default(now())
+
+  import Import @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([importId, status])
+  @@index([normEmail])
+  @@index([normLinkedin])
+  @@index([normOrgKey])
+  @@map("ImportRow")
+}
+
+model ImportFile {
+  id               String           @id @default(uuid()) @db.Uuid
+  importId         String           @db.Uuid
+  originalName     String
+  sizeBytes        BigInt
+  storedPath       String?
+  sha256           String?
+  totalChunks      Int
+  receivedChunks   Int[]            @default([])
+  status           ImportFileStatus @default(UPLOADING)
+  encoding         String?
+  errorMessage     String?
+  lastModifiedMs   BigInt?
+  clientResumeKey  String?
+  parentFileId     String?          @db.Uuid
+  extractedFromZip Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  import Import        @relation(fields: [importId], references: [id], onDelete: Cascade)
+  sheets ImportSheet[]
+
+  @@index([importId])
+  @@index([sha256])
+  @@index([parentFileId])
+}
+
+model ImportSheet {
+  id             String   @id @default(uuid()) @db.Uuid
+  fileId         String   @db.Uuid
+  sheetName      String
+  headerRowIndex Int      @default(0)
+  headers        Json
+  rowCount       Int      @default(0)
+  sampleRows     Json     @default("[]")
+  mapping          Json?
+  mappingOptions   Json?
+  included         Boolean  @default(true)
+  headerSignature  String?
+  mappingGroupId   String?
+  mapIndividually  Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  file ImportFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, sheetName])
+  @@index([mappingGroupId])
+}
+
+model MappingTemplate {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String
+  headerSignature String   @unique
+  mapping         Json
+  mappingOptions  Json?
+  createdById     String   @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  createdBy User @relation(fields: [createdById], references: [id])
+}
+
+model CustomFieldDef {
+  id          String            @id @default(uuid()) @db.Uuid
+  key         String            @unique
+  label       String
+  type        CustomFieldType
+  entity      CustomFieldEntity @default(PROSPECT)
+  createdById String            @db.Uuid
+  createdAt   DateTime          @default(now())
+
+  createdBy User @relation(fields: [createdById], references: [id])
+}
+
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  BOOLEAN
+  DATE
+  URL
+}
+
+enum CustomFieldEntity {
+  PROSPECT
+  ORGANIZATION
+}
+
+enum BackgroundJobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model WorkerHeartbeat {
+  id        String   @id @default("singleton")
+  lastBeat  DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model BackgroundJob {
+  id        String              @id @default(uuid()) @db.Uuid
+  type      String
+  status    BackgroundJobStatus @default(PENDING)
+  total     Int                 @default(0)
+  processed Int                 @default(0)
+  errors    Int                 @default(0)
+  payload   Json?
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@index([type, status])
+  @@index([createdAt])
+}

@@ -1,0 +1,27 @@
+import { requireAdminApi } from "@/lib/api-admin";
+import { requireWorkerOnline } from "@/lib/worker-guard";
+import { startAnalyzeJob, getImportById } from "@/modules/imports/service";
+import { serializeImport } from "@/modules/imports/serialize";
+import { NextResponse } from "next/server";
+
+type Params = { params: Promise<{ id: string }> };
+
+export async function POST(_request: Request, { params }: Params) {
+  const auth = await requireAdminApi();
+  if (auth.response) return auth.response;
+
+  const worker = await requireWorkerOnline();
+  if (!worker.ok) return worker.response;
+
+  const { id } = await params;
+  try {
+    await startAnalyzeJob(id);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Could not start analysis";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+
+  const imp = await getImportById(id);
+  return NextResponse.json({ import: imp ? serializeImport(imp) : null });
+}

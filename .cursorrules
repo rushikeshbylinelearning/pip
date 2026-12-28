@@ -1,0 +1,1 @@
+Business logic only in src/modules/*/ services. Route handlers validate with Zod and call services. Never load more than 500 rows into memory in the browser. All list endpoints are server-paginated. Every prospect mutation writes an AuditLog row. Do not add new libraries without stating why.

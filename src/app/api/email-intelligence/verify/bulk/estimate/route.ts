@@ -1,0 +1,27 @@
+import { requireUserApi } from "@/lib/api-user";
+import { estimateVerifyJob } from "@/modules/intelligence/verify-emails-job";
+import type { ProspectGridFilter } from "@/modules/prospects/grid-types";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+
+const bodySchema = z.object({
+  filter: z.record(z.string(), z.unknown()).optional(),
+  prospectEmailIds: z.array(z.string().uuid()).optional(),
+  prospectIds: z.array(z.string().uuid()).optional(),
+});
+
+export async function POST(request: Request) {
+  const auth = await requireUserApi();
+  if (auth.response) return auth.response;
+  const json = await request.json();
+  const parsed = bodySchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body" }, { status: 400 });
+  }
+  const estimate = await estimateVerifyJob(auth.session, {
+    filter: parsed.data.filter as ProspectGridFilter | undefined,
+    prospectEmailIds: parsed.data.prospectEmailIds,
+    prospectIds: parsed.data.prospectIds,
+  });
+  return NextResponse.json(estimate);
+}

@@ -1,0 +1,247 @@
+"use client";
+
+import { DataToolbar } from "@/components/data-toolbar";
+import { ErrorState } from "@/components/error-state";
+import { EmptyState } from "@/components/empty-state";
+import { OrgFavicon } from "@/components/org-favicon";
+import { PageHeader } from "@/components/page-header";
+import { ProgressPanel } from "@/components/progress-panel";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { formatNumber, formatPercent } from "@/lib/format";
+import { Building2, Loader2 } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+type OrgRow = {
+  id: string;
+  name: string;
+  domain: string | null;
+  groupName?: string | null;
+  type?: string;
+  prospectCount: number;
+  emailsKnown: number;
+  topPattern: string | null;
+  confidence: number | null;
+  sampleSize: number | null;
+  lowEvidence: boolean;
+  hasCatchAll?: boolean;
+};
+
+type JobProgress = {
+  id: string;
+  status: string;
+  total: number;
+  processed: number;
+  errors: number;
+};
+
+export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
+  const [q, setQ] = useState("");
+  const [catchAll, setCatchAll] = useState(false);
+  const [orgs, setOrgs] = useState<OrgRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [job, setJob] = useState<JobProgress | null>(null);
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [recomputing, setRecomputing] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    const search = new URLSearchParams();
+    if (debouncedQ) search.set("q", debouncedQ);
+    if (catchAll) search.set("catchAll", "true");
+    try {
+      const gridRes = await fetch(`/api/organizations/grid?${search}`);
+      if (!gridRes.ok) throw new Error("fail");
+      const data = (await gridRes.json()) as {
+        organizations: OrgRow[];
+        total: number;
+      };
+      setOrgs(data.organizations);
+      setTotal(data.total);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedQ, catchAll]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!job || job.status === "COMPLETED" || job.status === "FAILED") return;
+    const t = setInterval(async () => {
+      const res = await fetch(`/api/jobs/${job.id}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { job: JobProgress };
+      setJob(data.job);
+      if (data.job.status === "COMPLETED" || data.job.status === "FAILED") {
+        void refresh();
+      }
+    }, 2000);
+    return () => clearInterval(t);
+  }, [job, refresh]);
+
+  async function recomputeAll() {
+    setRecomputing(true);
+    const res = await fetch("/api/organizations/patterns/recompute-all", {
+      method: "POST",
+    });
+    setRecomputing(false);
+    if (!res.ok) return;
+    const data = (await res.json()) as { jobId: string };
+    setJob({
+      id: data.jobId,
+      status: "PENDING",
+      total: 0,
+      processed: 0,
+      errors: 0,
+    });
+  }
+
+  if (error) {
+    return <ErrorState title="Could not load organizations" onRetry={() => void refresh()} />;
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Organizations"
+        description={`${formatNumber(total)} companies`}
+        actions={
+          isAdmin ? (
+            <Button type="button" onClick={() => void recomputeAll()} disabled={recomputing}>
+              {recomputing ? <Loader2 className="size-4 animate-spin" /> : null}
+              Recompute all patterns
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {job ? (
+        <ProgressPanel
+          label="Recomputing patterns"
+          processed={job.processed}
+          total={job.total}
+          status={job.status}
+        />
+      ) : null}
+
+      <DataToolbar
+        searchValue={q}
+        onSearchChange={setQ}
+        searchPlaceholder="Search organizations…"
+        filters={
+          <Button
+            type="button"
+            size="sm"
+            variant={catchAll ? "default" : "outline"}
+            onClick={() => setCatchAll((v) => !v)}
+          >
+            Catch-all domains
+          </Button>
+        }
+      />
+
+      {!loading && !orgs.length ? (
+        <EmptyState
+          icon={Building2}
+          title="No organizations found"
+          description={q ? "Try a different search term." : "Import prospects to create organizations."}
+        />
+      ) : (
+        <Card className="overflow-x-auto">
+          <table className="w-full min-w-[800px] text-table">
+            <thead className="border-b border-border bg-muted/50 text-caption text-muted-foreground">
+              <tr>
+                <th className="px-4 py-2.5 text-left font-medium">Organization</th>
+                <th className="px-4 py-2.5 text-left font-medium">Domain</th>
+                <th className="px-4 py-2.5 text-left font-medium">Group</th>
+                <th className="px-4 py-2.5 text-right font-medium">Prospects</th>
+                <th className="px-4 py-2.5 text-left font-medium">Top pattern</th>
+                <th className="px-4 py-2.5 text-left font-medium">Confidence</th>
+                <th className="px-4 py-2.5 text-right font-medium">Sample</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading
+                ? [1, 2, 3, 4, 5].map((i) => (
+                    <tr key={i} className="border-b border-border">
+                      <td colSpan={6} className="px-4 py-3">
+                        <div className="h-5 animate-pulse rounded bg-muted" />
+                      </td>
+                    </tr>
+                  ))
+                : orgs.map((o) => (
+                    <tr key={o.id} className="border-b border-border last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-2.5">
+                        <Link
+                          href={`/organizations/${o.id}`}
+                          className="inline-flex items-center gap-2 font-medium text-primary hover:underline"
+                        >
+                          <OrgFavicon domain={o.domain} name={o.name} />
+                          {o.name}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-caption text-muted-foreground">
+                        {o.domain ?? "—"}
+                        {o.hasCatchAll ? (
+                          <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-caption text-amber-900 dark:bg-amber-500/20 dark:text-amber-300">
+                            Catch-all
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-2.5 text-caption text-muted-foreground">
+                        {o.groupName ?? "—"}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-tabular">
+                        {formatNumber(o.prospectCount)}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {o.topPattern ? (
+                          <code className="rounded-md bg-muted px-1.5 py-0.5 text-caption">{o.topPattern}</code>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {o.confidence != null ? (
+                          <div className="flex items-center gap-2">
+                            <ConfidenceMeter value={o.confidence} />
+                            <span className="font-tabular text-caption">
+                              {formatPercent(o.confidence * 100, 0)}
+                              {o.lowEvidence ? " · low" : ""}
+                            </span>
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-tabular">{o.sampleSize ?? "—"}</td>
+                    </tr>
+                  ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function ConfidenceMeter({ value }: { value: number }) {
+  return (
+    <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+      <div className="h-full bg-primary" style={{ width: `${Math.min(100, value * 100)}%` }} />
+    </div>
+  );
+}
