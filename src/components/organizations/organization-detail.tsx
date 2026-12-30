@@ -41,6 +41,8 @@ async function fetchDetail(orgId: string) {
         startedAt: string;
         triggeredBy: string;
       } | null;
+      genericEmails?: string[];
+      notes?: string | null;
     };
     domains: {
       id: string;
@@ -54,6 +56,7 @@ async function fetchDetail(orgId: string) {
       firstSeenAt: string | null;
       lastSeenAt: string | null;
       _count: { evidence: number };
+      addedByImport?: boolean;
     }[];
     domainSections: {
       domain: { id: string; domain: string };
@@ -274,6 +277,11 @@ export function OrganizationDetail({ orgId }: { orgId: string }) {
                     {d.isPrimary ? "★ " : ""}
                     {d.domain}
                     {!d.isCurrent ? " (legacy)" : ""}
+                    {d.addedByImport ? (
+                      <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-caption font-sans text-sky-900">
+                        Source: import
+                      </span>
+                    ) : null}
                   </td>
                   <td>{d.type}</td>
                   <td>{d.mxProvider ?? "—"}</td>
@@ -285,6 +293,21 @@ export function OrganizationDetail({ orgId }: { orgId: string }) {
           </table>
         </CardContent>
       </Card>
+
+      {organization.genericEmails?.length ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-section-title">Generic emails</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="font-mono text-table">
+              {organization.genericEmails.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {domainSections.map((section) => (
         <Card key={section.domain.id}>

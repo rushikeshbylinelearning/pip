@@ -68,7 +68,10 @@ export function ImportBatchUpload({
 
   useEffect(() => {
     const q = queueRef.current!;
-    return q.subscribe((items) => setQueueItems(items));
+    const unsubscribe = q.subscribe((items) => setQueueItems(items));
+    return () => {
+      unsubscribe();
+    };
   }, [imp.id]);
 
   useEffect(() => {
@@ -85,7 +88,12 @@ export function ImportBatchUpload({
       0,
     );
     const total = Math.max(q.total, serverBytes);
-    return { loaded: q.loaded, total, pct: total ? Math.round((q.loaded / total) * 100) : 0 };
+    return {
+      loaded: q.loaded,
+      total,
+      pct: total ? Math.round((q.loaded / total) * 100) : 0,
+      queued: queueItems.length,
+    };
   }, [queueItems, imp.files]);
 
   const readyCount = imp.files.filter(
@@ -224,7 +232,6 @@ export function ImportBatchUpload({
             ref={folderInputRef}
             type="file"
             className="hidden"
-            // @ts-expect-error webkitdirectory
             webkitdirectory=""
             multiple
             onChange={(e) => {

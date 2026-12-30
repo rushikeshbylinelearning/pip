@@ -59,6 +59,17 @@ describe("waterfall stopping rules", () => {
       }),
     ).toBe("budget");
   });
+
+  it("skipFinders never reaches finder or budget", () => {
+    expect(
+      nextEnrichStep({
+        hasValidConfirmed: false,
+        hasActiveLikely: false,
+        remainingBudget: 0,
+        skipFinders: true,
+      }),
+    ).toBe("none");
+  });
 });
 
 describe("rejected candidates are not re-proposed", () => {

@@ -1,4 +1,5 @@
 import type { SessionUser } from "@/lib/auth";
+import { isPaidEnrichmentEnabled } from "@/lib/feature-flags";
 import { prisma } from "@/lib/db";
 import { extractDomain, normalizeEmail } from "@/lib/normalize";
 import { getPrimaryDomainForOrganization } from "@/modules/organizations/domain-service";
@@ -116,7 +117,8 @@ export async function enrichProspect(
     }
   }
 
-  if (options?.skipFinders) {
+  const paid = await isPaidEnrichmentEnabled();
+  if (options?.skipFinders || !paid) {
     return { ok: true, source: "none", creditsUsed: 0, message: "No likely candidate" };
   }
 

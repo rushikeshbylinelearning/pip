@@ -19,7 +19,8 @@
     "seed-synthetic": "tsx scripts/seed-synthetic.ts",
     "pattern-report": "tsx scripts/pattern-learning-report.ts",
     "update-disposable": "tsx scripts/update-disposable-domains.ts",
-    "explain-search": "tsx scripts/explain-prospect-search.ts"
+    "explain-search": "tsx scripts/explain-prospect-search.ts",
+    "import:folder": "tsx scripts/import-folder.ts"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.10.0",
@@ -69,6 +70,8 @@
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "eslint": "^9",
     "eslint-config-next": "15.5.31",
     "tailwindcss": "^4",

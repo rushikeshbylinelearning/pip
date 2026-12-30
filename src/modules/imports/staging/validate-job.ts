@@ -26,6 +26,14 @@ export async function runValidateImport(importId: string): Promise<void> {
   if (!imp) return;
   if (imp.status !== "VALIDATING") return;
 
+  if (imp.type === "ORGANIZATIONS") {
+    const { runValidateOrgImport } = await import(
+      "@/modules/imports/org-import/validate-org-job"
+    );
+    await runValidateOrgImport(importId);
+    return;
+  }
+
   const checkpoint = imp.checkpoint as StagingCheckpoint | null;
   const resume =
     checkpoint && checkpoint.phase === "stage" ? checkpoint : null;

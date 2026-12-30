@@ -132,6 +132,12 @@ enum ImportFileStatus {
   FAILED
 }
 
+enum ImportType {
+  PROSPECTS
+  ORGANIZATIONS
+  BOUNCES
+}
+
 enum ImportStagingRowStatus {
   VALID
   ERROR
@@ -140,6 +146,7 @@ enum ImportStagingRowStatus {
   MATCH_EXISTING
   POSSIBLE_DUPLICATE
   NEW
+  CONFLICT
 }
 
 enum ProspectIdentifierType {
@@ -323,11 +330,15 @@ model Organization {
   sizeRange      String?
   website        String?
   address        String?
+  notes          String?          @db.Text
+  genericEmails  Json             @default("[]")
+  importId       String?          @db.Uuid
   mergedIntoId   String?          @db.Uuid
   mergedAt       DateTime?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
+  import     Import?        @relation(fields: [importId], references: [id], onDelete: SetNull)
   parent     Organization?  @relation("OrgHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
   children   Organization[] @relation("OrgHierarchy")
   mergedInto Organization?  @relation("OrgMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
@@ -348,6 +359,7 @@ model Organization {
   @@index([industry])
   @@index([parentId])
   @@index([mergedIntoId])
+  @@index([importId])
 }
 
 model OrganizationDomain {
@@ -404,9 +416,11 @@ model OrganizationAlias {
   name           String
   normalizedName String
   source         OrganizationAliasSource
+  importId       String?               @db.Uuid
   createdAt      DateTime              @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  import       Import?      @relation(fields: [importId], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, normalizedName])
   @@index([normalizedName])
@@ -883,8 +897,10 @@ model Setting {
 model Import {
   id                   String       @id @default(uuid()) @db.Uuid
   name                 String
+  type                 ImportType   @default(PROSPECTS)
   createdById          String       @db.Uuid
   status               ImportStatus @default(UPLOADING)
+  orgImportOptions     Json?
   totalRows            Int          @default(0)
   processedRows        Int          @default(0)
   currentStage         String?
@@ -909,6 +925,8 @@ model Import {
   createdBy User         @relation("ImportCreator", fields: [createdById], references: [id])
   files     ImportFile[]
   prospects Prospect[]
+  organizations Organization[]
+  orgAliases    OrganizationAlias[]
   stagingRows ImportStagingRow[]
   auditLogs AuditLog[]
   emailsAdded     ProspectEmail[]
@@ -929,7 +947,9 @@ model ImportStagingRow {
   normalized      Json
   status          ImportStagingRowStatus @default(VALID)
   matchProspectId String?                @db.Uuid
+  matchOrganizationId String?            @db.Uuid
   matchReason     String?
+  normDomainKey   String?
   conflicts       Json?
   errors          Json?
   resolution      Json?

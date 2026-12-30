@@ -64,9 +64,19 @@ function statusWhere(
     case "NEW":
       return { status: "NEW" };
     case "MERGE":
-      return { status: "MATCH_EXISTING", conflicts: { equals: Prisma.DbNull } };
+      return {
+        OR: [
+          { status: "MATCH_EXISTING", conflicts: { equals: Prisma.DbNull } },
+          { status: "MATCH_EXISTING", conflicts: { equals: Prisma.JsonNull } },
+        ],
+      };
     case "CONFLICT":
-      return { status: "MATCH_EXISTING", conflicts: { not: Prisma.DbNull } };
+      return {
+        OR: [
+          { status: "CONFLICT" },
+          { status: "MATCH_EXISTING", conflicts: { not: Prisma.DbNull } },
+        ],
+      };
     case "DUPLICATE_IN_IMPORT":
       return { status: "DUPLICATE_IN_IMPORT" };
     case "POSSIBLE_DUPLICATE":

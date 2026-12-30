@@ -9,7 +9,14 @@ import { toast } from "@/lib/toast";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-const DROP_PATHS = ["/prospects", "/imports"];
+const DROP_PATHS = ["/prospects", "/imports", "/organizations"];
+
+function importTypeForPath(pathname: string): "PROSPECTS" | "ORGANIZATIONS" {
+  if (pathname === "/organizations" || pathname.startsWith("/organizations/")) {
+    return "ORGANIZATIONS";
+  }
+  return "PROSPECTS";
+}
 
 export function ImportPageDropOverlay({ enabled }: { enabled: boolean }) {
   const pathname = usePathname();
@@ -20,6 +27,7 @@ export function ImportPageDropOverlay({ enabled }: { enabled: boolean }) {
   const onPath = DROP_PATHS.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
+  const importType = importTypeForPath(pathname);
 
   useEffect(() => {
     if (!enabled || !onPath) return;
@@ -52,7 +60,11 @@ export function ImportPageDropOverlay({ enabled }: { enabled: boolean }) {
         const note = summarizeSkipped(collected.skipped);
         if (note) toast.info(note);
         if (!collected.files.length) return;
-        const res = await fetch("/api/imports", { method: "POST" });
+        const res = await fetch("/api/imports", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: importType }),
+        });
         if (!res.ok) {
           toast.error("Could not create import");
           return;
@@ -74,14 +86,17 @@ export function ImportPageDropOverlay({ enabled }: { enabled: boolean }) {
       window.removeEventListener("dragover", onOver);
       window.removeEventListener("drop", onDrop);
     };
-  }, [enabled, onPath, busy, router]);
+  }, [enabled, onPath, busy, router, importType]);
 
   if (!enabled || !onPath || !active) return null;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
       <div className="rounded-xl border-2 border-dashed border-primary bg-card px-12 py-10 text-center shadow-lg">
-        <p className="text-lg font-semibold">Drop files to start a new import</p>
+        <p className="text-lg font-semibold">
+          Drop files to start a new {importType === "ORGANIZATIONS" ? "organizations" : "prospect"}{" "}
+          import
+        </p>
         <p className="mt-2 text-sm text-muted-foreground">
           Folders, spreadsheets, and .zip archives supported
         </p>

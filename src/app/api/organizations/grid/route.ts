@@ -6,6 +6,7 @@ import { z } from "zod";
 const querySchema = z.object({
   q: z.string().optional(),
   catchAll: z.enum(["true", "false"]).optional(),
+  importId: z.string().uuid().optional(),
   skip: z.coerce.number().int().min(0).optional(),
   take: z.coerce.number().int().min(1).max(200).optional(),
 });

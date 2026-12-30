@@ -34,6 +34,33 @@ export function stripFormula(value: string): string {
   return v;
 }
 
+/** Excel / sheet exports sometimes store `{ formula, result }` as JSON text in a cell. */
+export function unwrapSpreadsheetCellValue(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "object") {
+    const o = value as { result?: unknown; formula?: unknown };
+    if (o.result != null && String(o.result).trim()) {
+      return stripFormula(String(o.result).trim());
+    }
+  }
+  let s = String(value).trim();
+  if (s.startsWith("{") && s.includes('"result"')) {
+    try {
+      const parsed = JSON.parse(s) as { result?: unknown };
+      if (parsed?.result != null && String(parsed.result).trim()) {
+        s = String(parsed.result).trim();
+      }
+    } catch {
+      /* not JSON */
+    }
+  }
+  return stripFormula(s);
+}
+
+export function displayProspectNamePart(value: string | null | undefined): string {
+  return unwrapSpreadsheetCellValue(value ?? "");
+}
+
 export function applyMappingToRow(
   headers: string[],
   cells: string[],
@@ -44,7 +71,7 @@ export function applyMappingToRow(
 
   headers.forEach((header, i) => {
     const choice = mapping[header] ?? MAPPING_EXTRA;
-    const value = stripFormula(String(cells[i] ?? "").trim());
+    const value = unwrapSpreadsheetCellValue(cells[i]);
     if (!value) return;
     if (choice === MAPPING_IGNORE) return;
     if (choice === MAPPING_EXTRA) {

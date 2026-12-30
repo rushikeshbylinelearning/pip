@@ -1,4 +1,5 @@
 import { requireUserApi } from "@/lib/api-user";
+import { isPaidEnrichmentEnabled } from "@/lib/feature-flags";
 import { enrichProspect, estimateEnrichCredits } from "@/modules/intelligence/enrich";
 import { getProspectById } from "@/modules/prospects/service";
 import { NextResponse } from "next/server";
@@ -11,8 +12,13 @@ export async function GET(_request: Request, { params }: Params) {
   const { id } = await params;
   const prospect = await getProspectById(auth.session, id);
   if (!prospect) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const paid = await isPaidEnrichmentEnabled();
+  if (!paid) {
+    return NextResponse.json({ paidEnrichment: false });
+  }
   const estimate = await estimateEnrichCredits([id]);
   return NextResponse.json({
+    paidEnrichment: true,
     free: estimate.needProvider === 0,
     maxCredits: estimate.maxCredits,
     estimate,

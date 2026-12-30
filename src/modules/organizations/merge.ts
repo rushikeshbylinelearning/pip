@@ -211,7 +211,7 @@ export async function undoOrgMerge(
     if (!log) return { ok: false, error: "NOT_FOUND" as const };
     if (log.undoneAt) return { ok: false, error: "ALREADY_UNDONE" as const };
 
-    const snap = log.snapshotBefore as {
+    const snap = log.snapshotBefore as unknown as {
       merged: Prisma.OrganizationGetPayload<{ include: { orgDomains: true } }>;
       survivor: Prisma.OrganizationGetPayload<object>;
     };

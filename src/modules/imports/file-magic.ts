@@ -8,7 +8,6 @@ export type DetectedFileKind =
   | "unknown";
 
 const SIG_ZIP = [0x50, 0x4b, 0x03, 0x04];
-const SIG_XLSX = [0x50, 0x4b, 0x03, 0x04];
 const SIG_XLS = [0xd0, 0xcf, 0x11, 0xe0];
 
 function startsWith(buf: Buffer, sig: number[]): boolean {

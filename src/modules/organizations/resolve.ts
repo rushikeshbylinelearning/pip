@@ -1,3 +1,4 @@
+import type { DbTransactionClient } from "@/lib/db";
 import { normalizeOrgName } from "@/lib/normalize";
 import { activeOrganizationWhere } from "@/modules/organizations/active-org";
 import {
@@ -11,7 +12,7 @@ import {
 import type { NormalizedProspectRow } from "@/modules/imports/staging/types";
 import type { Prisma } from "@prisma/client";
 
-type Tx = Prisma.TransactionClient;
+type Tx = DbTransactionClient;
 
 async function ensureAlias(
   tx: Tx,

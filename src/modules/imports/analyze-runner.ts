@@ -120,7 +120,7 @@ export async function runAnalyzeImport(importId: string): Promise<void> {
         });
         totalRows += result.rowCount;
       } else if (ext.endsWith(".xls")) {
-        const result = await analyzeXlsFile(file.id, file.storedPath);
+        const result = await analyzeXlsFile(importId, file.id, file.storedPath);
         totalRows += result.rowCount;
         processedRows += result.rowCount;
       }
@@ -176,6 +176,7 @@ async function saveCheckpoint(importId: string, checkpoint: AnalyzeCheckpoint) {
 }
 
 async function createSheetFromAnalysis(input: {
+  importId: string;
   fileId: string;
   sheetName: string;
   headerRowIndex: number;
@@ -187,7 +188,19 @@ async function createSheetFromAnalysis(input: {
   const headers = uniqueSheetHeaders(input.headers);
   const signature = buildHeaderSignature(headers);
   const template = await loadTemplateMapping(signature);
-  const mapping = autoMapHeaders(headers, template.mapping);
+  const imp = await prisma.import.findUnique({
+    where: { id: input.importId },
+    select: { type: true },
+  });
+  let mapping: Record<string, MappingChoice>;
+  if (imp?.type === "ORGANIZATIONS") {
+    const { autoMapOrgHeaders } = await import(
+      "@/modules/imports/org-import/mapping"
+    );
+    mapping = autoMapOrgHeaders(headers, template.mapping);
+  } else {
+    mapping = autoMapHeaders(headers, template.mapping);
+  }
 
   await prisma.importSheet.upsert({
     where: {
@@ -245,10 +258,9 @@ export async function runAnalyzeImportFile(
   if (file.status === ImportFileStatus.ANALYZED) return;
 
   const ext = file.originalName.toLowerCase();
-  let rowCount = 0;
   try {
     if (ext.endsWith(".csv")) {
-      const result = await analyzeCsvFile(importId, file.id, file.storedPath, {
+      await analyzeCsvFile(importId, file.id, file.storedPath, {
         fileName: file.originalName,
         fileIndex: 0,
         rowOffset: 0,
@@ -262,9 +274,8 @@ export async function runAnalyzeImportFile(
           });
         },
       });
-      rowCount = result.rowCount;
     } else if (ext.endsWith(".xlsx")) {
-      const result = await analyzeXlsxFile(importId, file.id, file.storedPath, {
+      await analyzeXlsxFile(importId, file.id, file.storedPath, {
         fileIndex: 0,
         onProgress: async (delta) => {
           await prisma.import.update({
@@ -277,10 +288,8 @@ export async function runAnalyzeImportFile(
         },
         startSheetIndex: 0,
       });
-      rowCount = result.rowCount;
     } else if (ext.endsWith(".xls")) {
-      const result = await analyzeXlsFile(file.id, file.storedPath);
-      rowCount = result.rowCount;
+      await analyzeXlsFile(importId, file.id, file.storedPath);
     } else {
       throw new Error("Unsupported file type for analysis");
     }
@@ -399,6 +408,7 @@ async function analyzeCsvFile(
   }
 
   await createSheetFromAnalysis({
+    importId,
     fileId,
     sheetName: sheetNameFromCsv(opts.fileName),
     headerRowIndex,
@@ -497,6 +507,7 @@ async function analyzeXlsxFile(
     }
 
     await createSheetFromAnalysis({
+      importId,
       fileId,
       sheetName,
       headerRowIndex,
@@ -513,6 +524,7 @@ async function analyzeXlsxFile(
 }
 
 async function analyzeXlsFile(
+  importId: string,
   fileId: string,
   storedPath: string,
 ): Promise<{ rowCount: number }> {
@@ -546,6 +558,7 @@ async function analyzeXlsFile(
 
     const isHidden = hidden === 1 || hidden === 2;
     await createSheetFromAnalysis({
+      importId,
       fileId,
       sheetName,
       headerRowIndex,

@@ -5,7 +5,7 @@ const DEBOUNCE_MS = 60_000;
 
 export async function learnPatternsForOrgDebounced(
   organizationId: string,
-  triggeredBy: "IMPORT" | "CONFIRM" | "MERGE" = "IMPORT",
+  triggeredBy: "IMPORT" | "CONFIRM" | "MERGE" | "MANUAL" = "IMPORT",
 ): Promise<void> {
   const recent = await prisma.patternAnalysisRun.findFirst({
     where: { organizationId },

@@ -12,6 +12,12 @@ const patchSchema = z.object({
   defaultAssignedToId: z.string().uuid().nullable().optional(),
   defaultCampaignId: z.string().uuid().nullable().optional(),
   enrichAfterImport: z.boolean().optional(),
+  orgImportOptions: z
+    .object({
+      linkProspectsByDomain: z.boolean().optional(),
+      relearnPatterns: z.boolean().optional(),
+    })
+    .optional(),
   bulkResolution: z
     .object({
       field: z.string(),
@@ -60,6 +66,9 @@ export async function PATCH(request: Request, { params }: Params) {
   }
   if (parsed.data.enrichAfterImport !== undefined) {
     data.enrichAfterImport = parsed.data.enrichAfterImport;
+  }
+  if (parsed.data.orgImportOptions) {
+    data.orgImportOptions = parsed.data.orgImportOptions as Prisma.InputJsonValue;
   }
 
   if (Object.keys(data).length) {

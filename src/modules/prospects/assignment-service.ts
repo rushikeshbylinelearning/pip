@@ -1,6 +1,7 @@
-import type { AssignmentReason, Prisma } from "@prisma/client";
+import type { DbTransactionClient } from "@/lib/db";
+import type { AssignmentReason } from "@prisma/client";
 
-type Tx = Prisma.TransactionClient;
+type Tx = DbTransactionClient;
 
 /** Close open assignment row(s) and open a new one. Call inside the same transaction as `assignedToId` update. */
 export async function recordProspectAssignment(

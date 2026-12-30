@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/db";
 import type { SessionUser } from "@/lib/auth";
 import { enqueue, JOB_ENRICH_PROSPECTS } from "@/lib/queue";
+import { isPaidEnrichmentEnabled } from "@/lib/feature-flags";
 import { enrichProspect } from "@/modules/intelligence/enrich";
+import { saveTopPermutationCandidate } from "@/modules/intelligence/permutation-save";
 import { orderedFinders } from "@/modules/intelligence/providers/finder";
 import { getEnrichmentSettings } from "@/modules/intelligence/enrichment-settings";
 import type { ProspectGridFilter } from "@/modules/prospects/grid-types";
@@ -80,8 +82,9 @@ export async function runEnrichProspectsJob(payload: {
     ids = await listProspectIdsForFilter(session, data.filter, 50_000);
   }
 
+  const paid = await isPaidEnrichmentEnabled();
   const settings = await getEnrichmentSettings();
-  const finders = orderedFinders(settings);
+  const finders = paid ? orderedFinders(settings) : [];
   let foundFree = data.foundFree ?? 0;
   let foundProvider = data.foundProvider ?? 0;
   let notFound = data.notFound ?? 0;
@@ -90,6 +93,21 @@ export async function runEnrichProspectsJob(payload: {
 
   for (let i = start; i < ids.length; i++) {
     const id = ids[i]!;
+    if (!paid) {
+      const saved = await saveTopPermutationCandidate(id);
+      if (saved) foundFree += 1;
+      else notFound += 1;
+      if (i % 10 === 0) {
+        await prisma.backgroundJob.update({
+          where: { id: job.id },
+          data: {
+            processed: i + 1,
+            payload: { ...data, foundFree, foundProvider, notFound, creditsUsed, afterIndex: i + 1 },
+          },
+        });
+      }
+      continue;
+    }
     const res = await enrichProspect(session, id, {
       finders,
       jobId: job.id,

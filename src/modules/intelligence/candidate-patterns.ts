@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/db";
-import type { PatternTemplate } from "@/modules/intelligence/patterns";
-import { PATTERN_TEMPLATES } from "@/modules/intelligence/patterns";
+import {
+  EMAIL_PATTERNS,
+  LEGACY_PATTERN_KEY_TO_TEMPLATE,
+  patternKeyForStored,
+  type PatternTemplate,
+} from "@/modules/intelligence/email-pattern-library";
 import type { EmailPatternStatus } from "@prisma/client";
 
 export type DomainPatternForCandidates = {
@@ -17,7 +21,11 @@ export type DomainPatternForCandidates = {
   whyDetail: string;
 };
 
-const KNOWN = new Set<string>(PATTERN_TEMPLATES);
+const KNOWN = new Set<string>([
+  ...EMAIL_PATTERNS.map((p) => p.key),
+  ...EMAIL_PATTERNS.map((p) => p.template),
+  ...Object.keys(LEGACY_PATTERN_KEY_TO_TEMPLATE),
+]);
 
 export async function getDomainPatternsForCandidates(input: {
   organizationId: string;
@@ -34,7 +42,6 @@ export async function getDomainPatternsForCandidates(input: {
   });
 
   let fromGroup = false;
-  let sourceOrgId = input.organizationId;
 
   const childSample = orgDomain
     ? (
@@ -61,7 +68,6 @@ export async function getDomainPatternsForCandidates(input: {
         });
         if (parentPatterns.some((p) => p.sampleSize >= 3)) {
           orgDomain = parentDom;
-          sourceOrgId = org.parentId;
           fromGroup = true;
         }
       }
@@ -124,7 +130,7 @@ export async function getDomainPatternsForCandidates(input: {
     }
 
     mapped.push({
-      pattern: r.pattern as PatternTemplate,
+      pattern: patternKeyForStored(r.pattern) as PatternTemplate,
       status: r.status,
       confidence: r.confidence,
       matchCount: r.matchCount,

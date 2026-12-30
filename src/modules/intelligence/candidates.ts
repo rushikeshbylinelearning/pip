@@ -4,7 +4,6 @@ import { getPrimaryDomainForOrganization } from "@/modules/organizations/domain-
 import { getDomainPatternsForCandidates } from "@/modules/intelligence/candidate-patterns";
 import {
   generateLocalPart,
-  PATTERN_TEMPLATES,
   type PatternTemplate,
 } from "@/modules/intelligence/patterns";
 import { getScoringSettings } from "@/modules/intelligence/scoring-settings";
@@ -352,10 +351,10 @@ export async function generateCandidates(
 
   const scored: EmailCandidate[] = addresses.map(({ email, pattern }) => {
     const orgRow = statsByPattern.get(pattern);
-    let matchCount = orgRow?.matchCount ?? 0;
+    const matchCount = orgRow?.matchCount ?? 0;
     let sampleSize = orgRow?.sampleSize ?? 0;
     let recentSample = orgRow?.recentSampleSize ?? 0;
-    let recentMatch = orgRow?.recentMatchCount ?? 0;
+    const recentMatch = orgRow?.recentMatchCount ?? 0;
     if (exclude && extractDomain(exclude) === domain) {
       sampleSize = Math.max(0, sampleSize - 1);
       recentSample = Math.max(0, recentSample - 1);
@@ -379,7 +378,7 @@ export async function generateCandidates(
     });
 
     const local = email.split("@")[0] ?? "";
-    let identity = identityMatchScore({
+    const identity = identityMatchScore({
       first,
       last,
       localPart: local,

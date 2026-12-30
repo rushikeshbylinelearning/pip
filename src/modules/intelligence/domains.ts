@@ -83,8 +83,8 @@ export function detectMxProvider(mxHosts: string[]): MxProviderLabel {
   return "OTHER";
 }
 
-function monthsAgo(months: number): Date {
-  const d = new Date();
+function monthsAgo(months: number, now = new Date()): Date {
+  const d = new Date(now);
   d.setMonth(d.getMonth() - months);
   return d;
 }
@@ -94,7 +94,7 @@ export function isDomainRecent(
   now = new Date(),
 ): boolean {
   if (!lastSeenAt) return false;
-  const cutoff = monthsAgo(DOMAIN_RECENCY_MONTHS);
+  const cutoff = monthsAgo(DOMAIN_RECENCY_MONTHS, now);
   return lastSeenAt >= cutoff;
 }
 

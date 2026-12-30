@@ -39,6 +39,10 @@ type JobProgress = {
 export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
   const [q, setQ] = useState("");
   const [catchAll, setCatchAll] = useState(false);
+  const [importId, setImportId] = useState("");
+  const [orgImports, setOrgImports] = useState<
+    { id: string; name: string | null; createdAt: string }[]
+  >([]);
   const [orgs, setOrgs] = useState<OrgRow[]>([]);
   const [total, setTotal] = useState(0);
   const [job, setJob] = useState<JobProgress | null>(null);
@@ -58,6 +62,7 @@ export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
     const search = new URLSearchParams();
     if (debouncedQ) search.set("q", debouncedQ);
     if (catchAll) search.set("catchAll", "true");
+    if (importId) search.set("importId", importId);
     try {
       const gridRes = await fetch(`/api/organizations/grid?${search}`);
       if (!gridRes.ok) throw new Error("fail");
@@ -72,7 +77,23 @@ export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, [debouncedQ, catchAll]);
+  }, [debouncedQ, catchAll, importId]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    void fetch("/api/imports?type=ORGANIZATIONS")
+      .then((r) => r.json())
+      .then(
+        (d: {
+          imports?: { id: string; name: string | null; createdAt: string; status: string }[];
+        }) => {
+          setOrgImports(
+            (d.imports ?? []).filter((i) => i.status === "COMPLETED").slice(0, 50),
+          );
+        },
+      )
+      .catch(() => {});
+  }, [isAdmin]);
 
   useEffect(() => {
     void refresh();
@@ -120,10 +141,15 @@ export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
         description={`${formatNumber(total)} companies`}
         actions={
           isAdmin ? (
-            <Button type="button" onClick={() => void recomputeAll()} disabled={recomputing}>
-              {recomputing ? <Loader2 className="size-4 animate-spin" /> : null}
-              Recompute all patterns
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" asChild>
+                <Link href="/imports/new?type=ORGANIZATIONS">Import</Link>
+              </Button>
+              <Button type="button" onClick={() => void recomputeAll()} disabled={recomputing}>
+                {recomputing ? <Loader2 className="size-4 animate-spin" /> : null}
+                Recompute all patterns
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -142,14 +168,31 @@ export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
         onSearchChange={setQ}
         searchPlaceholder="Search organizations…"
         filters={
-          <Button
-            type="button"
-            size="sm"
-            variant={catchAll ? "default" : "outline"}
-            onClick={() => setCatchAll((v) => !v)}
-          >
-            Catch-all domains
-          </Button>
+          <>
+            {isAdmin ? (
+              <select
+                className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                value={importId}
+                onChange={(e) => setImportId(e.target.value)}
+              >
+                <option value="">Imported in…</option>
+                {orgImports.map((imp) => (
+                  <option key={imp.id} value={imp.id}>
+                    {imp.name ?? imp.id.slice(0, 8)} ·{" "}
+                    {new Date(imp.createdAt).toLocaleDateString()}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant={catchAll ? "default" : "outline"}
+              onClick={() => setCatchAll((v) => !v)}
+            >
+              Catch-all domains
+            </Button>
+          </>
         }
       />
 

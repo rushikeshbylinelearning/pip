@@ -9,6 +9,7 @@ import {
   recordFailedLogin,
 } from "@/lib/login-rate-limit";
 import { prisma } from "@/lib/db";
+import { beginApiTiming } from "@/lib/perf-timing";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -18,6 +19,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
+  await beginApiTiming();
   const json = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(json);
 

@@ -23,13 +23,6 @@ export async function refreshImportStagingCounts(importId: string): Promise<void
   });
 
   const mergeOnly = (map.get("MATCH_EXISTING") ?? 0) - withConflicts;
-  const withWarnings = await prisma.importStagingRow.count({
-    where: {
-      importId,
-      status: { notIn: ["SKIPPED", "ERROR"] },
-      errors: { not: Prisma.DbNull },
-    },
-  });
 
   await prisma.import.update({
     where: { id: importId },

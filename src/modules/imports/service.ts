@@ -7,14 +7,22 @@ import {
   JOB_VALIDATE_IMPORT,
   enqueue,
 } from "@/lib/queue";
-import { ImportFileStatus, type ImportStatus, Prisma } from "@prisma/client";
+import { runCommitImport } from "@/modules/imports/staging/commit-job";
+import { runValidateImport } from "@/modules/imports/staging/validate-job";
+import {
+  ImportFileStatus,
+  type ImportStatus,
+  type ImportType,
+  Prisma,
+} from "@prisma/client";
 import {
   IMPORT_BATCH_MAX_FILES,
   IMPORT_BATCH_MAX_TOTAL_BYTES,
 } from "@/modules/imports/batch-limits";
 
-export async function listImports() {
+export async function listImports(type?: ImportType) {
   return prisma.import.findMany({
+    where: type ? { type } : undefined,
     orderBy: { createdAt: "desc" },
     include: {
       createdBy: { select: { id: true, name: true, email: true } },
@@ -44,17 +52,32 @@ export async function getRunningImport() {
   });
 }
 
-export async function createImport(createdById: string, name?: string) {
+export async function createImport(
+  createdById: string,
+  name?: string,
+  type: ImportType = "PROSPECTS",
+) {
+  const prefix =
+    type === "ORGANIZATIONS"
+      ? "Organizations import"
+      : type === "BOUNCES"
+        ? "Bounce import"
+        : "Import";
   const label =
     name?.trim() ||
-    `Import ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
+    `${prefix} ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
   return prisma.import.create({
     data: {
       name: label,
+      type,
       createdById,
       status: "UPLOADING",
       currentStage: "upload",
       stageStartedAt: new Date(),
+      orgImportOptions:
+        type === "ORGANIZATIONS"
+          ? { linkProspectsByDomain: true, relearnPatterns: true }
+          : undefined,
     },
     include: {
       createdBy: { select: { id: true, name: true, email: true } },
@@ -184,16 +207,121 @@ export async function validateImportMappings(importId: string) {
   }
 
   const { validateSheetMapping } = await import("@/modules/prospects/import");
+  const { validateOrgSheetMapping } = await import(
+    "@/modules/imports/org-import/mapping"
+  );
+  const isOrgImport = imp.type === "ORGANIZATIONS";
   for (const file of imp.files) {
     for (const sheet of file.sheets) {
       if (!sheet.included) continue;
-      const mapping = (sheet.mapping ?? {}) as Record<string, import("@/modules/prospects/import").MappingChoice>;
-      const result = validateSheetMapping(mapping);
+      const mapping = (sheet.mapping ?? {}) as Record<
+        string,
+        import("@/modules/prospects/import").MappingChoice
+      >;
+      const result = isOrgImport
+        ? validateOrgSheetMapping(mapping)
+        : validateSheetMapping(mapping);
       if (!result.ok) {
         throw new Error(`Sheet "${sheet.sheetName}": ${result.message}`);
       }
     }
   }
+}
+
+/** Same as the validate worker job, without enqueue (CLI / folder import). */
+export async function prepareAndRunValidateImport(
+  importId: string,
+): Promise<void> {
+  const imp = await prisma.import.findUnique({ where: { id: importId } });
+  if (!imp) throw new Error("Import not found");
+
+  const resume =
+    imp.status === "VALIDATING" &&
+    !!imp.checkpoint &&
+    (imp.checkpoint as { phase?: string }).phase === "stage";
+
+  if (!resume) {
+    await validateImportMappings(importId);
+    await prisma.importStagingRow.deleteMany({ where: { importId } });
+    await prisma.import.update({
+      where: { id: importId },
+      data: {
+        status: "VALIDATING",
+        currentStage: "validate",
+        stageStartedAt: new Date(),
+        processedRows: 0,
+        checkpoint: {
+          phase: "stage",
+          fileId: "",
+          sheetName: "",
+          rowNumber: 0,
+        } as object,
+        newCount: 0,
+        mergeCount: 0,
+        conflictCount: 0,
+        errorCount: 0,
+        duplicateInFileCount: 0,
+        skippedCount: 0,
+      },
+    });
+  } else {
+    await prisma.import.update({
+      where: { id: importId },
+      data: {
+        status: "VALIDATING",
+        currentStage: "validate",
+      },
+    });
+  }
+
+  await runValidateImport(importId);
+}
+
+/** Same as the commit worker job, without enqueue (CLI / folder import). */
+export async function prepareAndRunCommitImport(
+  importId: string,
+): Promise<void> {
+  const imp = await prisma.import.findUnique({ where: { id: importId } });
+  if (!imp) throw new Error("Import not found");
+  if (
+    imp.status !== "REVIEW" &&
+    imp.status !== "IMPORTING" &&
+    imp.status !== "PAUSED"
+  ) {
+    throw new Error(`Import must be in review or importing (got ${imp.status})`);
+  }
+
+  const commitable = ["NEW", "MATCH_EXISTING", "POSSIBLE_DUPLICATE"] as const;
+  const pending = await prisma.importStagingRow.count({
+    where: {
+      importId,
+      committed: false,
+      status: { in: [...commitable] },
+    },
+  });
+  const alreadyCommitted = await prisma.importStagingRow.count({
+    where: {
+      importId,
+      committed: true,
+      status: { in: [...commitable] },
+    },
+  });
+  const importTotal = pending + alreadyCommitted;
+
+  if (imp.status === "REVIEW") {
+    await prisma.import.update({
+      where: { id: importId },
+      data: {
+        status: "IMPORTING",
+        currentStage: "importing",
+        stageStartedAt: new Date(),
+        processedRows: alreadyCommitted,
+        totalRows: importTotal || pending || imp.totalRows,
+      },
+    });
+  }
+
+  await runCommitImport(importId);
 }
 
 export async function startValidateJob(importId: string) {

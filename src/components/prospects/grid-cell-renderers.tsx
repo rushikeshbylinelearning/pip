@@ -15,6 +15,7 @@ import type { ProspectEmailStatus, ProspectStatus } from "@prisma/client";
 import type { ICellRendererParams } from "ag-grid-community";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { useState } from "react";
+import { displayProspectNamePart } from "@/modules/imports/staging/normalize-row";
 import type { ProspectRow } from "./prospects-types";
 
 function domainFromEmail(email: string | null | undefined): string | null {
@@ -25,7 +26,7 @@ function domainFromEmail(email: string | null | undefined): string | null {
 export function NameCellRenderer(p: ICellRendererParams<ProspectRow>) {
   const row = p.data;
   if (!row) return null;
-  const name = `${row.firstName} ${row.lastName}`.trim();
+  const name = `${displayProspectNamePart(row.firstName)} ${displayProspectNamePart(row.lastName)}`.trim();
   return (
     <div className="flex h-full items-center gap-2">
       <Avatar name={name} size="sm" />

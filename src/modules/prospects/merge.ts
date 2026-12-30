@@ -384,7 +384,10 @@ export async function unmerge(
       normalizedFirst: String(m.normalizedFirst ?? ""),
       normalizedLast: String(m.normalizedLast ?? ""),
       title: (m.title as string | null) ?? null,
-      organizationId: (m.organizationId as string | null) ?? null,
+      organization:
+        typeof m.organizationId === "string"
+          ? { connect: { id: m.organizationId } }
+          : { disconnect: true },
       status: m.status as Prisma.ProspectUpdateInput["status"],
       notes: (m.notes as string | null) ?? null,
       linkedinUrl: (m.linkedinUrl as string | null) ?? null,

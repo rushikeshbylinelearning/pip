@@ -6,7 +6,7 @@ import { z } from "zod";
 const schema = z.object({
   survivorId: z.string().uuid(),
   mergedId: z.string().uuid(),
-  fieldChoices: z.record(z.enum(["survivor", "merged"])).default({}),
+  fieldChoices: z.record(z.string(), z.enum(["survivor", "merged"])).default({}),
 });
 
 export async function POST(request: Request) {

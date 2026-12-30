@@ -4,7 +4,7 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { prisma } from "@/lib/db";
-import { getStorageRoot, ensureDir } from "@/lib/storage";
+import { getStorageRoot } from "@/lib/storage";
 import { ImportFileStatus } from "@prisma/client";
 import { enqueueAnalyzeFile } from "./post-upload";
 import { cleanupExtractDir, extractZipSafely } from "./zip-extract";

@@ -35,6 +35,21 @@ Open [http://localhost:3000](http://localhost:3000) → redirects to `/dashboard
 | `npm run make-test-file` | Generate CSV/XLSX for import tests |
 | `npm run seed-synthetic` | Large synthetic dataset (optional) |
 | `npm test` | Unit tests (Vitest) |
+| `npm run import:folder -- "<path>" --dry-run` | Bulk-import Excel/CSV from a folder (validate only) |
+| `npm run import:folder -- "<path>" --commit` | Commit after dry-run review |
+
+### Folder import (bulk Excel/CSV)
+
+Recursively imports `.xlsx`, `.xls`, and `.csv` files using the same pipeline as the web wizard (analyze → map → validate/dedup → optional commit). Skips planner/metadata sheets, deduplicates identical files by SHA-256, and writes `import-report-<timestamp>.md` and `.csv` on dry run.
+
+```bash
+cd pip
+npm run import:folder -- "D:\Zip 4\PIP" --dry-run
+npm run import:folder -- "D:\Zip 4\PIP" --commit
+# or: npm run import:folder -- "D:\Zip 4\PIP" --commit --import-id <uuid>
+```
+
+Uses the first active admin as `createdBy` unless `FOLDER_IMPORT_USER_ID` is set. Optional `FOLDER_IMPORT_EVENT_TOKENS` (comma-separated) extends event name detection for `EVENT` source category (always includes `GESS`). `--commit` asks for confirmation when `DATABASE_URL` is not localhost.
 
 ## Import wizard (admin)
 

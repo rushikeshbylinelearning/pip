@@ -18,6 +18,8 @@ import { formatNumber } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { Check, Copy, Loader2, Save } from "lucide-react";
 import Link from "next/link";
+import { usePaidEnrichment } from "@/lib/use-paid-enrichment";
+import { ProspectPermutationsDialog } from "@/components/prospects/prospect-permutations-dialog";
 import { useCallback, useEffect, useState } from "react";
 
 type Tab = "single" | "bulk" | "verification" | "accuracy";
@@ -31,6 +33,7 @@ type ProspectOption = {
 };
 
 export function EmailIntelligencePanel({ initialTab }: { initialTab?: Tab }) {
+  const paidEnrichment = usePaidEnrichment();
   const [tab, setTab] = useState<Tab>(
     initialTab === "bulk" || initialTab === "verification" || initialTab === "accuracy"
       ? initialTab
@@ -53,7 +56,7 @@ export function EmailIntelligencePanel({ initialTab }: { initialTab?: Tab }) {
           [
             ["single", "Single"],
             ["bulk", "Bulk"],
-            ["verification", "Verification"],
+            ...(paidEnrichment === true ? ([["verification", "Verification"]] as const) : []),
             ["accuracy", "Accuracy"],
           ] as const
         ).map(([key, label]) => (
@@ -78,9 +81,9 @@ export function EmailIntelligencePanel({ initialTab }: { initialTab?: Tab }) {
       {tab === "single" ? (
         <SingleTab />
       ) : tab === "bulk" ? (
-        <BulkTab />
+        <BulkTab paidEnrichment={paidEnrichment === true} />
       ) : tab === "verification" ? (
-        <VerificationTab />
+        paidEnrichment ? <VerificationTab /> : null
       ) : (
         <AccuracyTab />
       )}
@@ -89,6 +92,7 @@ export function EmailIntelligencePanel({ initialTab }: { initialTab?: Tab }) {
 }
 
 function SingleTab() {
+  const [permOpen, setPermOpen] = useState(false);
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
   const [domain, setDomain] = useState("");
@@ -298,15 +302,34 @@ function SingleTab() {
               ) : null}
             </div>
           </Field>
-          <Button
-            type="button"
-            className="w-full sm:w-auto"
-            disabled={loading || !first || !last || !domain}
-            onClick={() => void run()}
-          >
-            {loading ? <Loader2 className="size-4 animate-spin" /> : null}
-            Find email
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              className="w-full sm:w-auto"
+              disabled={loading || !first || !last || !domain}
+              onClick={() => void run()}
+            >
+              {loading ? <Loader2 className="size-4 animate-spin" /> : null}
+              Find email
+            </Button>
+            {linkedProspectId ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                onClick={() => setPermOpen(true)}
+              >
+                Enrich
+              </Button>
+            ) : null}
+          </div>
+          {linkedProspectId ? (
+            <ProspectPermutationsDialog
+              prospectId={linkedProspectId}
+              open={permOpen}
+              onOpenChange={setPermOpen}
+            />
+          ) : null}
         </CardContent>
       </Card>
 
@@ -390,7 +413,7 @@ function OrgCombo({
   );
 }
 
-function BulkTab() {
+function BulkTab({ paidEnrichment }: { paidEnrichment: boolean }) {
   const [ctx, setCtx] = useState<EmailBulkContext | null>(null);
   const [count, setCount] = useState<number | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -673,58 +696,68 @@ function BulkTab() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-section-title">Bulk domain checks</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 text-table">
-          {verifyCount != null ? (
-            <p className="text-muted-foreground">
-              Emails to verify:{" "}
-              <span className="font-tabular font-medium text-foreground">
-                {formatNumber(verifyCount)}
-              </span>
-              {verifyEstimate ? (
-                <>
-                  {" "}
-                  · ~{formatNumber(verifyEstimate.estimatedCredits)} credits ·{" "}
-                  {formatNumber(verifyEstimate.remainingBudget)} remaining
-                </>
-              ) : null}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!ctx || verifyCount === 0 || verifying}
-            onClick={() => void startVerify()}
-          >
-            {verifying ? <Loader2 className="size-4 animate-spin" /> : null}
-            Start domain checks
-          </Button>
-          {verifyJob ? (
-            <ProgressPanel
-              label="Verify domains"
-              processed={verifyJob.processed}
-              total={verifyJob.total}
-              status={verifyJob.status}
-            />
-          ) : null}
-        </CardContent>
-      </Card>
+      {paidEnrichment ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-section-title">Bulk domain checks</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-table">
+            {verifyCount != null ? (
+              <p className="text-muted-foreground">
+                Emails to verify:{" "}
+                <span className="font-tabular font-medium text-foreground">
+                  {formatNumber(verifyCount)}
+                </span>
+                {verifyEstimate ? (
+                  <>
+                    {" "}
+                    · ~{formatNumber(verifyEstimate.estimatedCredits)} credits ·{" "}
+                    {formatNumber(verifyEstimate.remainingBudget)} remaining
+                  </>
+                ) : null}
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!ctx || verifyCount === 0 || verifying}
+              onClick={() => void startVerify()}
+            >
+              {verifying ? <Loader2 className="size-4 animate-spin" /> : null}
+              Start domain checks
+            </Button>
+            {verifyJob ? (
+              <ProgressPanel
+                label="Verify domains"
+                processed={verifyJob.processed}
+                total={verifyJob.total}
+                status={verifyJob.status}
+              />
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
-      <BulkEnrichCard ctx={ctx} />
+      <BulkEnrichCard ctx={ctx} paidEnrichment={paidEnrichment} />
     </div>
   );
 }
 
-function BulkEnrichCard({ ctx }: { ctx: EmailBulkContext | null }) {
+function BulkEnrichCard({
+  ctx,
+  paidEnrichment,
+}: {
+  ctx: EmailBulkContext | null;
+  paidEnrichment: boolean;
+}) {
   const [estimate, setEstimate] = useState<{
     total: number;
-    freeExisting: number;
-    freePattern: number;
-    needProvider: number;
-    maxCredits: number;
+    freeExisting?: number;
+    freePattern?: number;
+    needProvider?: number;
+    maxCredits?: number;
+    paidEnrichment?: boolean;
+    topCandidateOnly?: boolean;
   } | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<{
@@ -772,12 +805,16 @@ function BulkEnrichCard({ ctx }: { ctx: EmailBulkContext | null }) {
 
   async function start() {
     if (!ctx || !estimate) return;
-    const free = estimate.freeExisting + estimate.freePattern;
-    if (
-      !window.confirm(
-        `${formatNumber(estimate.total)} prospects: ${formatNumber(free)} can be solved free, ${formatNumber(estimate.needProvider)} may need providers (up to ${formatNumber(estimate.maxCredits)} credits). Continue?`,
-      )
-    ) {
+    if (paidEnrichment) {
+      const free = (estimate.freeExisting ?? 0) + (estimate.freePattern ?? 0);
+      if (
+        !window.confirm(
+          `${formatNumber(estimate.total)} prospects: ${formatNumber(free)} can be solved free, ${formatNumber(estimate.needProvider ?? 0)} may need providers (up to ${formatNumber(estimate.maxCredits ?? 0)} credits). Continue?`,
+        )
+      ) {
+        return;
+      }
+    } else if (!window.confirm(`Save the top pattern guess for ${formatNumber(estimate.total)} prospects?`)) {
       return;
     }
     setStarting(true);
@@ -807,13 +844,19 @@ function BulkEnrichCard({ ctx }: { ctx: EmailBulkContext | null }) {
       </CardHeader>
       <CardContent className="space-y-3 text-table">
         {estimate ? (
-          <p className="text-muted-foreground">
-            {formatNumber(estimate.freeExisting + estimate.freePattern)} free from your data ·{" "}
-            {formatNumber(estimate.needProvider)} may use providers · up to{" "}
-            {formatNumber(estimate.maxCredits)} credits
-          </p>
+          paidEnrichment ? (
+            <p className="text-muted-foreground">
+              {formatNumber((estimate.freeExisting ?? 0) + (estimate.freePattern ?? 0))} free from
+              your data · {formatNumber(estimate.needProvider ?? 0)} may use providers · up to{" "}
+              {formatNumber(estimate.maxCredits ?? 0)} credits
+            </p>
+          ) : (
+            <p className="text-muted-foreground">
+              Saves one top-ranked permutation per prospect as a candidate (no provider lookups).
+            </p>
+          )
         ) : (
-          <p className="text-muted-foreground">Load a prospect selection to estimate credits.</p>
+          <p className="text-muted-foreground">Load a prospect selection to run bulk enrich.</p>
         )}
         <Button
           type="button"
@@ -834,10 +877,15 @@ function BulkEnrichCard({ ctx }: { ctx: EmailBulkContext | null }) {
             />
             {job.status === "COMPLETED" && job.payload ? (
               <p className="text-caption text-muted-foreground">
-                Found free {formatNumber(job.payload.foundFree ?? 0)} · by provider{" "}
-                {formatNumber(job.payload.foundProvider ?? 0)} · not found{" "}
-                {formatNumber(job.payload.notFound ?? 0)} · credits used{" "}
-                {formatNumber(job.payload.creditsUsed ?? 0)}
+                Saved top guess {formatNumber(job.payload.foundFree ?? 0)} · not found{" "}
+                {formatNumber(job.payload.notFound ?? 0)}
+                {paidEnrichment ? (
+                  <>
+                    {" "}
+                    · by provider {formatNumber(job.payload.foundProvider ?? 0)} · credits used{" "}
+                    {formatNumber(job.payload.creditsUsed ?? 0)}
+                  </>
+                ) : null}
               </p>
             ) : null}
           </>

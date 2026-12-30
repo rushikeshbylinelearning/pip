@@ -5,7 +5,7 @@ import { getAiRuntime } from "@/modules/intelligence/ai/client";
 import { nameNeedsAi } from "@/modules/intelligence/ai/triggers";
 import { suggestedLikelyThreshold } from "@/modules/intelligence/scoring";
 import { getScoringSettings } from "@/modules/intelligence/scoring-settings";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 export type HitBucket = { n: number; top1: number; top3: number };
 
@@ -173,7 +173,7 @@ export async function runEvaluateEngineJob(payload: {
                 : null,
             improved: aiOnTop1 > aiOffTop1,
           }
-        : null,
+        : Prisma.DbNull,
     },
   });
 

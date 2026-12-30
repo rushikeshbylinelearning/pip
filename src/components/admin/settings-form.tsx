@@ -3,7 +3,7 @@
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { saveVisibility } from "@/app/(app)/admin/settings/actions";
+import { savePaidEnrichment, saveVisibility } from "@/app/(app)/admin/settings/actions";
 import type { ProspectVisibility } from "@/modules/settings/service";
 import { toast } from "@/lib/toast";
 import { useTheme } from "next-themes";
@@ -11,8 +11,16 @@ import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
-export function SettingsForm({ initialVisibility }: { initialVisibility: ProspectVisibility }) {
+export function SettingsForm({
+  initialVisibility,
+  initialPaidEnrichment,
+}: {
+  initialVisibility: ProspectVisibility;
+  initialPaidEnrichment: boolean;
+}) {
   const [visibility, setVisibility] = useState(initialVisibility);
+  const [paidEnrichment, setPaidEnrichment] = useState(initialPaidEnrichment);
+  const [savingPaid, setSavingPaid] = useState(false);
   const [saving, setSaving] = useState(false);
   const { theme, setTheme } = useTheme();
 
@@ -63,8 +71,28 @@ export function SettingsForm({ initialVisibility }: { initialVisibility: Prospec
         </CardContent>
       </Card>
 
-      <VerificationSettingsCard />
-      <EnrichmentSettingsCard />
+      <PaidEnrichmentCard
+        enabled={paidEnrichment}
+        saving={savingPaid}
+        onToggle={setPaidEnrichment}
+        onSave={async () => {
+          setSavingPaid(true);
+          try {
+            await savePaidEnrichment(paidEnrichment);
+            toast.success("Enrichment settings saved");
+          } catch {
+            toast.error("Could not save");
+          } finally {
+            setSavingPaid(false);
+          }
+        }}
+      />
+      {paidEnrichment ? (
+        <>
+          <VerificationSettingsCard />
+          <EnrichmentSettingsCard />
+        </>
+      ) : null}
       <AiSettingsCard />
 
       <Card>
@@ -100,6 +128,47 @@ export function SettingsForm({ initialVisibility }: { initialVisibility: Prospec
         </CardContent>
       </Card>
     </SettingsShell>
+  );
+}
+
+function PaidEnrichmentCard({
+  enabled,
+  saving,
+  onToggle,
+  onSave,
+}: {
+  enabled: boolean;
+  saving: boolean;
+  onToggle: (v: boolean) => void;
+  onSave: () => void | Promise<void>;
+}) {
+  return (
+    <Card data-testid="paid-enrichment-settings">
+      <CardHeader>
+        <CardTitle className="text-section-title">Paid enrichment & verification</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-table">
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={enabled}
+            onChange={(e) => onToggle(e.target.checked)}
+          />
+          <span>
+            <span className="font-medium text-foreground">Enable paid finder & verification providers</span>
+            <span className="mt-1 block text-muted-foreground">
+              When off, Enrich uses pattern permutations only (no credits). Provider settings and
+              credit budgets are hidden.
+            </span>
+          </span>
+        </label>
+        <Button type="button" size="sm" disabled={saving} onClick={() => void onSave()}>
+          {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+          Save
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 

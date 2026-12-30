@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { prisma, type DbTransactionClient } from "@/lib/db";
 import { extractDomain } from "@/lib/normalize";
 import {
   classifyWebsiteOnlyDomain,
@@ -16,10 +16,9 @@ import type {
   DomainEvidenceType,
   OrganizationDomainSource,
   OrganizationDomainType,
-  Prisma,
 } from "@prisma/client";
 
-type Tx = Prisma.TransactionClient;
+type Tx = DbTransactionClient;
 
 function monthsAgo(months: number): Date {
   const d = new Date();

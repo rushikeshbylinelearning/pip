@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { beginApiTiming } from "@/lib/perf-timing";
 import {
   isWorkerHealthy,
   WORKER_HEARTBEAT_STALE_MS,
@@ -7,6 +8,7 @@ import {
 import { NextResponse } from "next/server";
 
 export async function GET() {
+  await beginApiTiming();
   let dbOk = false;
   try {
     await prisma.$queryRaw`SELECT 1`;

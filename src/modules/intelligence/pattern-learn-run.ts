@@ -1,13 +1,11 @@
 import { prisma } from "@/lib/db";
 import { extractDomain } from "@/lib/normalize";
+import { normalizeStoredPattern } from "@/modules/intelligence/email-pattern-library";
 import {
   detectPattern,
   emailSampleWeight,
-  isLowEvidence,
   parseEmailLocalPart,
-  type PatternLearningSample,
   type PatternTemplate,
-  PATTERN_TEMPLATES,
 } from "@/modules/intelligence/patterns";
 import { isFreeEmailDomain } from "@/modules/intelligence/free-domains";
 import { isGenericMailbox } from "@/modules/intelligence/generic-mailboxes";
@@ -20,12 +18,9 @@ import {
 import type {
   PatternAnalysisTrigger,
   PatternEvidenceSource,
-  Prisma,
   ProspectEmailSource,
   ProspectEmailStatus,
 } from "@prisma/client";
-
-type Tx = Prisma.TransactionClient;
 
 type EmailRow = {
   id: string;
@@ -121,8 +116,8 @@ export function buildEvidenceFromEmails(
       e.firstName,
       e.lastName,
     );
-    const primary = detected.patterns?.[0] ?? null;
-    if (!primary) {
+    const primaryKey = detected.patterns?.[0] ?? null;
+    if (!primaryKey) {
       exclusions.noPattern++;
       continue;
     }
@@ -133,6 +128,7 @@ export function buildEvidenceFromEmails(
     const at = observedAt(e);
 
     const src = evidenceSourceForEmail(e, negative);
+    const primary = normalizeStoredPattern(primaryKey);
     evidence.push({
       pattern: primary,
       weight,
@@ -144,7 +140,7 @@ export function buildEvidenceFromEmails(
       localPart: parsed.digitsStripped,
       source: src,
     });
-    if (!negative) perEmail.set(e.id, primary);
+    if (!negative) perEmail.set(e.id, primaryKey);
   }
 
   return { evidence, perEmail, exclusions, considered };

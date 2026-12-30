@@ -231,12 +231,12 @@ export async function applyBounceImport(
   }
 
   for (const orgId of orgIds) {
-    await learnPatternsForOrgDebounced(orgId, mappedTrigger(orgId));
+    await learnPatternsForOrgDebounced(orgId, mappedTrigger());
   }
 
   return summary;
 }
 
-function mappedTrigger(_orgId: string): "CONFIRM" | "IMPORT" {
+function mappedTrigger(): "CONFIRM" | "IMPORT" {
   return "IMPORT";
 }

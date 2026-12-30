@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { AiSettings } from "@/modules/intelligence/ai-settings";
 import type { AiCallPurpose } from "./types";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 const CACHE_MS = 30 * 24 * 60 * 60 * 1000;
 

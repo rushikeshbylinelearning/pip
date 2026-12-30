@@ -21,8 +21,15 @@ export async function getOrganizationPatternDetail(organizationId: string) {
         orderBy: [{ isPrimary: "desc" }, { domain: "asc" }],
         include: {
           _count: { select: { evidence: true } },
+          evidence: {
+            where: { type: "IMPORT_COLUMN" },
+            take: 1,
+            select: { importId: true },
+          },
         },
       },
+      genericEmails: true,
+      notes: true,
       aliases: { orderBy: { createdAt: "asc" } },
       children: {
         where: { mergedIntoId: null },
@@ -156,6 +163,8 @@ export async function getOrganizationPatternDetail(organizationId: string) {
         verifiedPct: emailsKnown ? verified / emailsKnown : 0,
         likelyPct: emailsKnown ? likely / emailsKnown : 0,
       },
+      genericEmails: (org.genericEmails as string[] | null) ?? [],
+      notes: org.notes,
       lastAnalysis: lastRun
         ? {
             id: lastRun.id,
@@ -165,7 +174,20 @@ export async function getOrganizationPatternDetail(organizationId: string) {
           }
         : null,
     },
-    domains: org.orgDomains,
+    domains: org.orgDomains.map((d) => ({
+      id: d.id,
+      domain: d.domain,
+      type: d.type,
+      isPrimary: d.isPrimary,
+      isCurrent: d.isCurrent,
+      mxProvider: d.mxProvider,
+      isCatchAll: d.isCatchAll,
+      emailCount: d.emailCount,
+      firstSeenAt: d.firstSeenAt?.toISOString() ?? null,
+      lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
+      _count: d._count,
+      addedByImport: d.evidence.length > 0,
+    })),
     domainSections,
     aliases: org.aliases,
     children: org.children.map((c) => ({

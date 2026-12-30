@@ -9,45 +9,33 @@ import {
   ProspectEmailStatus,
 } from "@prisma/client";
 
-/** Local-part templates supported for detection and generation. */
-export const PATTERN_TEMPLATES = [
-  "first.last",
-  "firstlast",
-  "flast",
-  "f.last",
-  "first_last",
-  "first-last",
-  "first",
-  "last",
-  "firstl",
-  "first.l",
-  "lastfirst",
-  "last.first",
-  "lastf",
-  "last.f",
-  "fl",
-] as const;
+import {
+  EMAIL_PATTERNS,
+  normalizeStoredPattern,
+  patternKeyForStored,
+  patternNeedsMiddle,
+  type PatternTemplate,
+} from "@/modules/intelligence/email-pattern-library";
+import {
+  buildTokens,
+  renderTemplate,
+  type PermutationNameParts,
+} from "@/modules/intelligence/permutations";
 
-export type PatternTemplate = (typeof PATTERN_TEMPLATES)[number];
+export {
+  EMAIL_PATTERNS,
+  LEGACY_PATTERN_KEY_TO_TEMPLATE,
+  normalizeStoredPattern,
+  patternKeyForStored,
+  type PatternTemplate,
+} from "@/modules/intelligence/email-pattern-library";
 
-/** More specific patterns first when breaking ties. */
-const DETECT_ORDER: PatternTemplate[] = [
-  "first.last",
-  "firstlast",
-  "first_last",
-  "first-last",
-  "f.last",
-  "flast",
-  "first.l",
-  "firstl",
-  "last.first",
-  "lastfirst",
-  "last.f",
-  "lastf",
-  "fl",
-  "first",
-  "last",
-];
+/** @deprecated use EMAIL_PATTERNS — keys for backward compatibility. */
+export const PATTERN_TEMPLATES = EMAIL_PATTERNS.map((p) => p.key) as PatternTemplate[];
+
+const DETECT_ORDER = [...EMAIL_PATTERNS].sort(
+  (a, b) => b.template.length - a.template.length,
+);
 
 export type NameParts = { first: string; last: string };
 
@@ -72,26 +60,15 @@ export type NameVariants = {
   l: string;
 };
 
-export function stripDiacritics(value: string): string {
-  return value.normalize("NFD").replace(/\p{M}/gu, "");
-}
-
-/** Compact local-part fragment: lowercase, no spaces/hyphens/apostrophes. */
-export function compactLocalFragment(value: string): string {
-  return stripDiacritics(value)
-    .toLowerCase()
-    .replace(/[\s'’.`]/g, "")
-    .replace(/-/g, "");
-}
-
-/** Last-name variant that keeps internal hyphens. */
-export function hyphenPreservingLast(value: string): string {
-  return stripDiacritics(value)
-    .toLowerCase()
-    .replace(/[\s'’.`]/g, "")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
+export {
+  stripDiacritics,
+  compactLocalFragment,
+  hyphenPreservingLast,
+} from "@/modules/intelligence/name-local-parts";
+import {
+  compactLocalFragment,
+  hyphenPreservingLast,
+} from "@/modules/intelligence/name-local-parts";
 
 export function buildNameVariants(firstName: string, lastName: string): NameVariants {
   const first = compactLocalFragment(firstName);
@@ -131,62 +108,41 @@ export function parseEmailLocalPart(email: string): ParseLocalPartResult | null 
   };
 }
 
-function renderPattern(
-  pattern: PatternTemplate,
-  v: NameVariants,
-  useHyphenLast: boolean,
-): string {
-  const lastPart = useHyphenLast ? v.lastHyphen : v.last;
-  switch (pattern) {
-    case "first.last":
-      return `${v.first}.${lastPart}`;
-    case "firstlast":
-      return `${v.first}${lastPart}`;
-    case "flast":
-      return `${v.f}${lastPart}`;
-    case "f.last":
-      return `${v.f}.${lastPart}`;
-    case "first_last":
-      return `${v.first}_${lastPart}`;
-    case "first-last":
-      return `${v.first}-${lastPart}`;
-    case "first":
-      return v.first;
-    case "last":
-      return lastPart;
-    case "firstl":
-      return `${v.first}${v.l}`;
-    case "first.l":
-      return `${v.first}.${v.l}`;
-    case "lastfirst":
-      return `${lastPart}${v.first}`;
-    case "last.first":
-      return `${lastPart}.${v.first}`;
-    case "lastf":
-      return `${lastPart}${v.f}`;
-    case "last.f":
-      return `${lastPart}.${v.f}`;
-    case "fl":
-      return `${v.f}${v.l}`;
-    default:
-      return "";
-  }
+function defForPattern(pattern: string) {
+  const key = patternKeyForStored(pattern);
+  return EMAIL_PATTERNS.find((p) => p.key === key || p.template === normalizeStoredPattern(pattern));
 }
 
 export function generateLocalPart(
-  pattern: PatternTemplate,
+  pattern: PatternTemplate | string,
   names: NameParts,
-  options?: { useHyphenatedLast?: boolean },
+  options?: { useHyphenatedLast?: boolean; middle?: string },
 ): string {
-  const v = buildNameVariants(names.first, names.last);
-  const useHyphen = options?.useHyphenatedLast === true;
-  return renderPattern(pattern, v, useHyphen);
+  const def = defForPattern(pattern);
+  const template = def?.template ?? normalizeStoredPattern(String(pattern));
+  const parts: PermutationNameParts = {
+    first: names.first,
+    last: options?.useHyphenatedLast
+      ? hyphenPreservingLast(names.last).replace(/-/g, "") ===
+        compactLocalFragment(names.last)
+        ? hyphenPreservingLast(names.last)
+        : names.last
+      : names.last,
+    middle: options?.middle,
+  };
+  const tokens = buildTokens(parts);
+  if (options?.useHyphenatedLast) {
+    tokens.ln = hyphenPreservingLast(names.last);
+    tokens.li = tokens.ln[0] ?? "";
+  }
+  return renderTemplate(template, tokens) ?? "";
 }
 
 export function detectPattern(
   localPart: string,
   firstName: string,
   lastName: string,
+  middleName?: string,
 ): DetectPatternResult {
   const raw = localPart.toLowerCase();
   let plusTag: string | null = null;
@@ -200,14 +156,31 @@ export function detectPattern(
   const hadTrailingDigits = Boolean(digitMatch);
   const probe = (digitMatch ? digitMatch[1]! : base).toLowerCase();
 
-  const v = buildNameVariants(firstName, lastName);
+  const hasMiddle = Boolean(middleName?.trim());
+  const tokens = buildTokens({
+    first: firstName,
+    last: lastName,
+    middle: middleName,
+  });
+  const tokensHyphen = buildTokens({
+    first: firstName,
+    last: lastName,
+    middle: middleName,
+  });
+  const hyphenLast = hyphenPreservingLast(lastName);
+  if (hyphenLast.includes("-")) {
+    tokensHyphen.ln = hyphenLast;
+    tokensHyphen.li = hyphenLast[0] ?? "";
+  }
+
   const matches: PatternTemplate[] = [];
 
-  for (const pattern of DETECT_ORDER) {
-    const compact = renderPattern(pattern, v, false);
-    const hyphen = renderPattern(pattern, v, true);
-    if (probe === compact || (hyphen !== compact && probe === hyphen)) {
-      matches.push(pattern);
+  for (const def of DETECT_ORDER) {
+    if (!hasMiddle && patternNeedsMiddle(def.template)) continue;
+    const a = renderTemplate(def.template, tokens);
+    const b = renderTemplate(def.template, tokensHyphen);
+    if (probe === a || (b && probe === b)) {
+      matches.push(def.key as PatternTemplate);
     }
   }
 
@@ -243,11 +216,6 @@ export function isLowEvidence(sampleSize: number): boolean {
   return sampleSize < 3;
 }
 
-const EXCLUDED_STATUSES: ProspectEmailStatus[] = [
-  ProspectEmailStatus.INVALID,
-  ProspectEmailStatus.BOUNCED,
-];
-
 export type LearnedPatternRow = {
   pattern: PatternTemplate;
   matchCount: number;
@@ -269,8 +237,8 @@ export function tallyPatternsFromSamples(
   samples: PatternLearningSample[],
   orgDomain: string,
 ): { rows: LearnedPatternRow[]; sampleSize: number; perEmail: Map<string, PatternTemplate | null> } {
-  const tallies = new Map<PatternTemplate, number>();
-  for (const p of PATTERN_TEMPLATES) tallies.set(p, 0);
+  const tallies = new Map<string, number>();
+  for (const p of EMAIL_PATTERNS) tallies.set(p.template, 0);
 
   let sampleSize = 0;
   const perEmail = new Map<string, PatternTemplate | null>();
@@ -288,19 +256,20 @@ export function tallyPatternsFromSamples(
     if (isGenericMailbox(parsed.digitsStripped)) continue;
 
     const detected = detectPattern(parsed.digitsStripped, s.firstName, s.lastName);
-    const primary = detected.patterns?.[0] ?? null;
-    if (!primary) continue;
+    const primaryKey = detected.patterns?.[0] ?? null;
+    if (!primaryKey) continue;
+    const template = normalizeStoredPattern(primaryKey);
 
     const w = emailSampleWeight({ source: s.source, status: s.status });
     sampleSize += w;
-    tallies.set(primary, (tallies.get(primary) ?? 0) + w);
-    perEmail.set(s.emailId, primary);
+    tallies.set(template, (tallies.get(template) ?? 0) + w);
+    perEmail.set(s.emailId, primaryKey);
   }
 
-  const rows: LearnedPatternRow[] = PATTERN_TEMPLATES.map((pattern) => {
-    const matchCount = tallies.get(pattern) ?? 0;
+  const rows: LearnedPatternRow[] = EMAIL_PATTERNS.map((def) => {
+    const matchCount = tallies.get(def.template) ?? 0;
     return {
-      pattern,
+      pattern: def.key as PatternTemplate,
       matchCount,
       sampleSize,
       confidence: bayesianConfidence(matchCount, sampleSize),
@@ -438,6 +407,7 @@ export async function listOrganizationsWithPatternStats(input: {
   skip?: number;
   take?: number;
   catchAll?: boolean;
+  importId?: string;
 }) {
   const take = input.take ?? 50;
   const skip = input.skip ?? 0;
@@ -449,15 +419,39 @@ export async function listOrganizationsWithPatternStats(input: {
   if (input.catchAll) {
     where.orgDomains = { some: { isCatchAll: true } };
   }
+  const andClauses: Prisma.OrganizationWhereInput[] = [];
+  if (input.importId) {
+    const importId = input.importId;
+    andClauses.push({
+      OR: [
+        { importId },
+        { aliases: { some: { importId } } },
+        {
+          orgDomains: {
+            some: { evidence: { some: { importId, type: "IMPORT_COLUMN" } } },
+          },
+        },
+      ],
+    });
+  }
   if (q) {
     const norm = normalizeOrgName(q);
-    where.OR = [
-      { name: { contains: q, mode: "insensitive" } },
-      { domain: { contains: q, mode: "insensitive" } },
-      { aliases: { some: { name: { contains: q, mode: "insensitive" } } } },
-      { orgDomains: { some: { domain: { contains: q, mode: "insensitive" } } } },
-      ...(norm ? [{ aliases: { some: { normalizedName: norm } } }] : []),
-    ];
+    andClauses.push({
+      OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { domain: { contains: q, mode: "insensitive" } },
+        { aliases: { some: { name: { contains: q, mode: "insensitive" } } } },
+        {
+          orgDomains: {
+            some: { domain: { contains: q, mode: "insensitive" } },
+          },
+        },
+        ...(norm ? [{ aliases: { some: { normalizedName: norm } } }] : []),
+      ],
+    });
+  }
+  if (andClauses.length) {
+    where.AND = andClauses;
   }
 
   const [total, rows] = await prisma.$transaction([

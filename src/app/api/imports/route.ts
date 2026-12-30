@@ -6,13 +6,20 @@ import { z } from "zod";
 
 const createSchema = z.object({
   name: z.string().min(1).max(200).optional(),
+  type: z.enum(["PROSPECTS", "ORGANIZATIONS", "BOUNCES"]).optional(),
 });
 
-export async function GET() {
+const listQuerySchema = z.object({
+  type: z.enum(["PROSPECTS", "ORGANIZATIONS", "BOUNCES"]).optional(),
+});
+
+export async function GET(request: Request) {
   const auth = await requireAdminApi();
   if (auth.response) return auth.response;
 
-  const imports = await listImports();
+  const params = Object.fromEntries(new URL(request.url).searchParams);
+  const parsed = listQuerySchema.safeParse(params);
+  const imports = await listImports(parsed.success ? parsed.data.type : undefined);
   return NextResponse.json({
     imports: imports.map((i) => serializeImport(i)),
   });
@@ -28,6 +35,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
 
-  const imp = await createImport(auth.session.id, parsed.data.name);
+  const imp = await createImport(
+    auth.session.id,
+    parsed.data.name,
+    parsed.data.type ?? "PROSPECTS",
+  );
   return NextResponse.json({ import: serializeImport(imp) }, { status: 201 });
 }

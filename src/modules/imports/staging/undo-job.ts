@@ -30,6 +30,14 @@ export async function runUndoImport(
     return result;
   }
 
+  if (imp.type === "ORGANIZATIONS") {
+    const { runUndoOrgImport } = await import(
+      "@/modules/imports/org-import/undo-org-job"
+    );
+    await runUndoOrgImport(importId);
+    return result;
+  }
+
   await prisma.import.update({
     where: { id: importId },
     data: { status: "IMPORTING", currentStage: "undo" },
@@ -49,7 +57,6 @@ export async function runUndoImport(
   for (const audit of audits) {
     if (shutdownRequested) break;
     const oldValues = audit.oldValues as Record<string, unknown>;
-    const auditVersion = (oldValues.version as number | undefined) ?? 0;
     const prospect = await prisma.prospect.findUnique({
       where: { id: audit.entityId },
     });

@@ -19,7 +19,7 @@ export class MockProvider implements VerificationProvider {
     const lower = email.trim().toLowerCase();
     const domain = extractDomain(lower) ?? "";
     const local = lower.split("@")[0] ?? "";
-    let status: ProspectEmailStatus =
+    const status: ProspectEmailStatus =
       this.map[lower] ??
       this.map[domain] ??
       infer(local, domain);

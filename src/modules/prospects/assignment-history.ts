@@ -35,7 +35,6 @@ export async function listProspectAssignmentTimeline(
   });
 
   return rows.map((r) => {
-    const end = r.endedAt ?? new Date();
     const duration =
       r.endedAt == null
         ? "current"

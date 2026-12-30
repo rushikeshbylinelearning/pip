@@ -1,12 +1,12 @@
-import { prisma } from "@/lib/db";
+import { prisma, type DbTransactionClient } from "@/lib/db";
 import { normalizeEmail, normalizeLinkedin } from "@/lib/normalize";
-import type { ProspectIdentifierType, Prisma } from "@prisma/client";
+import type { ProspectIdentifierType } from "@prisma/client";
 import {
   computeDedupKey,
   normalizeFullNameForDedup,
 } from "./name-dedup";
 
-type Tx = Prisma.TransactionClient;
+type Tx = DbTransactionClient;
 
 export async function upsertProspectIdentifier(
   tx: Tx,

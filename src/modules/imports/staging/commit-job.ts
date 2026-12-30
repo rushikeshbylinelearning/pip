@@ -75,6 +75,14 @@ async function runCommitImportInner(importId: string): Promise<void> {
     return;
   }
 
+  if (imp.type === "ORGANIZATIONS") {
+    const { runCommitOrgImport } = await import(
+      "@/modules/imports/org-import/commit-org-job"
+    );
+    await runCommitOrgImport(importId);
+    return;
+  }
+
   if (imp.status === "PAUSED") {
     await prisma.import.update({
       where: { id: importId },

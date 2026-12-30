@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { extnameLower, validateFileRegistration } from "./files";
 import { headerOverlapRatio } from "./mapping-groups";
 import { extractZipSafely, isSafeZipEntryName } from "./zip-extract";
-import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import yazl from "yazl";
@@ -19,7 +20,7 @@ async function buildZip(
   zip.end();
   await new Promise<void>((resolve, reject) => {
     zip.outputStream
-      .pipe(require("node:fs").createWriteStream(zipPath))
+      .pipe(createWriteStream(zipPath))
       .on("close", () => resolve())
       .on("error", reject);
   });

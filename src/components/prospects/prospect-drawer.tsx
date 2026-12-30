@@ -1,6 +1,7 @@
 "use client";
 
 import { CandidateTable } from "@/components/email-intelligence/email-intelligence-panel";
+import { ProspectPermutationsDialog } from "@/components/prospects/prospect-permutations-dialog";
 import { Avatar } from "@/components/avatar";
 import { ResizableProspectSheet } from "@/components/prospects/resizable-prospect-sheet";
 import type { ProspectRow } from "@/components/prospects/prospects-types";
@@ -37,6 +38,8 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { usePaidEnrichment } from "@/lib/use-paid-enrichment";
+import { displayProspectNamePart } from "@/modules/imports/staging/normalize-row";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const EMAIL_ACCOUNT_KEY = "pip-last-email-account";
@@ -95,17 +98,19 @@ async function emailAction(emailId: string, action: string) {
   });
 }
 
-async function checkEmail(emailId: string, force = false) {
-  const costRes = await fetch(`/api/prospect-emails/${emailId}/verify`);
-  const cost = costRes.ok
-    ? ((await costRes.json()) as { costCredits?: number; provider?: string })
-    : { costCredits: 1 };
-  if (
-    !window.confirm(
-      `Verify this address${cost.provider ? ` via ${cost.provider}` : ""} (${cost.costCredits ?? 1} credit)?`,
-    )
-  ) {
-    return;
+async function checkEmail(emailId: string, force = false, paidEnrichment = true) {
+  if (paidEnrichment) {
+    const costRes = await fetch(`/api/prospect-emails/${emailId}/verify`);
+    const cost = costRes.ok
+      ? ((await costRes.json()) as { costCredits?: number; provider?: string })
+      : { costCredits: 1 };
+    if (
+      !window.confirm(
+        `Verify this address${cost.provider ? ` via ${cost.provider}` : ""} (${cost.costCredits ?? 1} credit)?`,
+      )
+    ) {
+      return;
+    }
   }
   await fetch(`/api/prospect-emails/${emailId}/verify`, {
     method: "POST",
@@ -202,7 +207,7 @@ export function ProspectDrawer({
   }
 
   const title = row
-    ? `${row.firstName} ${row.lastName}`
+    ? `${displayProspectNamePart(row.firstName)} ${displayProspectNamePart(row.lastName)}`.trim()
     : "Loading…";
 
   async function copyProspectLink() {
@@ -650,10 +655,10 @@ function EmailsTab({
   const [emails, setEmails] = useState<EmailRow[]>([]);
   const [candidates, setCandidates] = useState<EmailCandidate[]>([]);
   const [finding, setFinding] = useState(false);
-  const [enriching, setEnriching] = useState(false);
-  const [enrichHint, setEnrichHint] = useState("Enrich");
+  const [permOpen, setPermOpen] = useState(false);
   const [openHistory, setOpenHistory] = useState<string | null>(null);
   const [storedCandidates, setStoredCandidates] = useState<EmailCandidate[]>([]);
+  const paidEnrichment = usePaidEnrichment();
 
   const reload = useCallback(() => {
     void fetch(`/api/prospects/${prospectId}/emails`)
@@ -726,32 +731,6 @@ function EmailsTab({
     reload();
   }
 
-  useEffect(() => {
-    void fetch(`/api/prospects/${prospectId}/enrich`)
-      .then((r) => r.json())
-      .then((d: { free?: boolean; maxCredits?: number }) => {
-        setEnrichHint(
-          d.free || !d.maxCredits
-            ? "Free — from your data"
-            : `May use up to ${d.maxCredits} credits`,
-        );
-      })
-      .catch(() => setEnrichHint("Enrich"));
-  }, [prospectId, emails.length]);
-
-  async function enrich() {
-    setEnriching(true);
-    const res = await fetch(`/api/prospects/${prospectId}/enrich`, { method: "POST" });
-    setEnriching(false);
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error(data.error ?? "Enrich failed");
-      return;
-    }
-    const data = (await res.json()) as { message?: string; creditsUsed?: number };
-    toast.success(data.message ?? "Enriched");
-    reload();
-  }
 
   const proposed = storedCandidates.filter((c) => c.status === "PROPOSED" || c.status === "SELECTED");
 
@@ -770,13 +749,18 @@ function EmailsTab({
         <Button
           type="button"
           size="sm"
-          disabled={enriching || !row}
-          onClick={() => void enrich()}
+          disabled={!row}
+          onClick={() => setPermOpen(true)}
         >
-          {enriching ? "Enriching…" : "Enrich"}
+          Enrich
         </Button>
-        <span className="self-center text-caption text-muted-foreground">{enrichHint}</span>
       </div>
+      <ProspectPermutationsDialog
+        prospectId={prospectId}
+        open={permOpen}
+        onOpenChange={setPermOpen}
+        onSaved={reload}
+      />
       {candidates.length ? (
         <CandidateTable
           compact
@@ -840,7 +824,14 @@ function EmailsTab({
               </p>
             ) : null}
             <div className="mt-3 flex flex-wrap gap-1">
-              <Button type="button" size="sm" variant="outline" onClick={() => void checkEmail(e.id, e.status === "ACCEPT_ALL").then(reload)}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void checkEmail(e.id, e.status === "ACCEPT_ALL", paidEnrichment === true).then(reload)
+                }
+              >
                 Verify
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={() => void emailAction(e.id, "confirm").then(reload)}>

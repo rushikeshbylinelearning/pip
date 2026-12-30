@@ -453,12 +453,13 @@ export function ProspectsGrid({
   const isAdmin = lookups?.isAdmin ?? false;
   const canExport = lookups?.canExport ?? isAdmin;
 
+  const { contextMenu, setContextMenu } = spreadsheet;
   useEffect(() => {
-    if (!spreadsheet.contextMenu) return;
-    const close = () => spreadsheet.setContextMenu(null);
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
-  }, [spreadsheet.contextMenu, spreadsheet.setContextMenu]);
+  }, [contextMenu, setContextMenu]);
 
   const columnDefs = useMemo<ColDef<ProspectRow>[]>(() => {
     const userIds = (lookups?.users ?? []).map((u) => u.id);

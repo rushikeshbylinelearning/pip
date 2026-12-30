@@ -1,7 +1,6 @@
 "use client";
 
 import type {
-  CellEditingStartedEvent,
   CellKeyDownEvent,
   GridApi,
   IRowNode,

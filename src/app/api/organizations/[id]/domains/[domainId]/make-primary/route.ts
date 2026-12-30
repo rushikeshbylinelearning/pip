@@ -1,9 +1,6 @@
 import { requireAdminApi } from "@/lib/api-admin";
 import { prisma } from "@/lib/db";
-import {
-  recomputeOrganizationDomains,
-  syncOrganizationDomainMirror,
-} from "@/modules/organizations/domain-service";
+import { syncOrganizationDomainMirror } from "@/modules/organizations/domain-service";
 import { NextResponse } from "next/server";
 
 type Params = { params: Promise<{ id: string; domainId: string }> };

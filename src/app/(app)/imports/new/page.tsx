@@ -1,9 +1,18 @@
+import { ImportTypeChooser } from "@/components/imports/import-type-chooser";
+import { FormPageShell } from "@/components/form-page-shell";
 import { requireAdmin } from "@/lib/auth";
-import { createImport } from "@/modules/imports/service";
-import { redirect } from "next/navigation";
+import { pageTitle } from "@/lib/page-titles";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: pageTitle("New import"),
+};
 
 export default async function NewImportPage() {
-  const user = await requireAdmin();
-  const imp = await createImport(user.id);
-  redirect(`/imports/${imp.id}`);
+  await requireAdmin();
+  return (
+    <FormPageShell>
+      <ImportTypeChooser />
+    </FormPageShell>
+  );
 }

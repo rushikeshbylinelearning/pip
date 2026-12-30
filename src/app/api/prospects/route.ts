@@ -72,13 +72,19 @@ export async function GET(request: Request) {
     );
   }
 
-  const {
-    startRow,
-    endRow,
-    sortModel: _sortRaw,
-    filterModel: _filterRaw,
-    ...rest
-  } = parsed.data;
+  const { startRow, endRow, ...parsedRest } = parsed.data;
+  const rest = {
+    q: parsedRest.q,
+    status: parsedRest.status,
+    organizationId: parsedRest.organizationId,
+    assignedToId: parsedRest.assignedToId,
+    previouslyAssignedToId: parsedRest.previouslyAssignedToId,
+    emailStatus: parsedRest.emailStatus,
+    verificationStale: parsedRest.verificationStale,
+    campaignId: parsedRest.campaignId,
+    importId: parsedRest.importId,
+    noActivityDays: parsedRest.noActivityDays,
+  };
 
   if (endRow - startRow > 200) {
     return NextResponse.json(

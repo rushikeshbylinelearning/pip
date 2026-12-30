@@ -112,7 +112,7 @@ export class ImportUploadQueue {
       receivedChunks: number[];
       totalChunks: number;
       errorMessage?: string | null;
-      sheets?: { length: number }[];
+      sheets?: unknown;
     }>,
   ) {
     const needReselect: string[] = [];

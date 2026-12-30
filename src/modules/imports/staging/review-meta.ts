@@ -5,6 +5,16 @@ import { isBlockedOrganizationDomain } from "@/modules/intelligence/domains";
 import type { NormalizedProspectRow } from "./types";
 
 export async function getImportReviewMeta(importId: string) {
+  const imp = await prisma.import.findUnique({
+    where: { id: importId },
+    select: { type: true },
+  });
+  if (imp?.type === "ORGANIZATIONS") {
+    const { getOrgImportReviewMeta } = await import(
+      "@/modules/imports/org-import/review-meta"
+    );
+    return getOrgImportReviewMeta(importId);
+  }
   const rows = await prisma.importStagingRow.findMany({
     where: {
       importId,

@@ -1,3 +1,4 @@
+import type { DbTransactionClient } from "@/lib/db";
 import { normalizeLinkedin, normalizeName } from "@/lib/normalize";
 import { ensureOrganizationWithIncoming } from "@/modules/organizations/resolve";
 import {
@@ -6,9 +7,9 @@ import {
 } from "@/modules/prospects/name-dedup";
 import { channelToActivityType } from "@/modules/prospects/import-transforms";
 import type { NormalizedProspectRow } from "./types";
-import type { ActivityType, Prisma } from "@prisma/client";
+import type { ActivityType } from "@prisma/client";
 
-type Tx = Prisma.TransactionClient;
+type Tx = DbTransactionClient;
 
 const campaignCache = new Map<string, string>();
 

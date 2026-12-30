@@ -3,7 +3,6 @@
 import { ImportLiveProgressPanel } from "@/components/imports/import-live-progress";
 import { PossibleDuplicatesPanel } from "@/components/imports/possible-duplicates-panel";
 import type { ImportLiveProgress } from "@/modules/imports/live-progress";
-import { formatImportStageLabel } from "@/lib/import-progress";
 import { toast } from "@/lib/toast";
 
 import { ImportBatchUpload } from "@/components/imports/import-batch-upload";
@@ -18,6 +17,7 @@ import {
   type MappingOptions,
   validateSheetMapping,
 } from "@/modules/prospects/import";
+import { validateOrgSheetMapping } from "@/modules/imports/org-import/mapping";
 import Link from "next/link";
 import {
   useCallback,
@@ -29,6 +29,7 @@ import {
 export type ImportDto = {
   id: string;
   name: string;
+  type?: "PROSPECTS" | "ORGANIZATIONS" | "BOUNCES";
   status: string;
   totalRows: number;
   processedRows: number;
@@ -89,12 +90,6 @@ function stepIndex(status: string): number {
     default:
       return 0;
   }
-}
-
-function formatBytes(n: number) {
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(2)} GB`;
 }
 
 export function ImportWizard({ initial }: { initial: ImportDto }) {
@@ -279,9 +274,10 @@ function MapStep({
     mapping: Record<string, MappingChoice>;
   } | null>(null);
 
+  const importType = imp.type ?? "PROSPECTS";
   const optionGroups = useMemo(
-    () => buildMappingOptionGroups(customFields),
-    [customFields],
+    () => buildMappingOptionGroups(customFields, importType),
+    [customFields, importType],
   );
 
   useEffect(() => {
@@ -348,7 +344,10 @@ function MapStep({
     setValidationError(null);
     for (const sheet of sheets) {
       if (!sheet.included) continue;
-      const result = validateSheetMapping(sheet.mapping ?? {});
+      const result =
+        importType === "ORGANIZATIONS"
+          ? validateOrgSheetMapping(sheet.mapping ?? {})
+          : validateSheetMapping(sheet.mapping ?? {});
       if (!result.ok) {
         setValidationError(`Sheet "${sheet.sheetName}": ${result.message}`);
         return;
@@ -675,7 +674,7 @@ type StagingSummary = {
   total: number;
 };
 
-const REVIEW_FILTERS = [
+const PROSPECT_REVIEW_FILTERS = [
   { key: "NEW", label: "New prospects" },
   { key: "MERGE", label: "Will update existing" },
   { key: "CONFLICT", label: "Conflicts" },
@@ -683,6 +682,15 @@ const REVIEW_FILTERS = [
   { key: "SKIPPED", label: "Skipped" },
   { key: "WARNING", label: "Rows with warnings" },
   { key: "POSSIBLE_DUPLICATE", label: "Possible duplicates" },
+] as const;
+
+const ORG_REVIEW_FILTERS = [
+  { key: "NEW", label: "New organizations" },
+  { key: "MERGE", label: "Matched (add domains / fill fields)" },
+  { key: "CONFLICT", label: "Domain conflicts" },
+  { key: "SKIPPED", label: "Skipped / invalid" },
+  { key: "WARNING", label: "Personal email ignored / warnings" },
+  { key: "POSSIBLE_DUPLICATE", label: "Possible matches (fuzzy)" },
 ] as const;
 
 function ReviewStep({
@@ -697,13 +705,12 @@ function ReviewStep({
   const validating = imp.status === "VALIDATING";
   const [summary, setSummary] = useState<StagingSummary | null>(null);
   const [reviewMeta, setReviewMeta] = useState<{
-    newCampaigns: string[];
+    newCampaigns?: string[];
     newDomainsForExistingOrgs?: number;
     possibleDuplicateOrganizations?: number;
+    linkableProspects?: number;
   } | null>(null);
-  const [filter, setFilter] = useState<(typeof REVIEW_FILTERS)[number]["key"] | null>(
-    null,
-  );
+  const [filter, setFilter] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<
     Awaited<ReturnType<typeof fetchStagingRows>>["rows"]
@@ -715,13 +722,17 @@ function ReviewStep({
   const [conflictRuleField, setConflictRuleField] = useState("title");
   const [conflictRule, setConflictRule] = useState("keep_existing");
   const [enrichAfterImport, setEnrichAfterImport] = useState(false);
+  const [linkProspectsByDomain, setLinkProspectsByDomain] = useState(true);
+  const [relearnPatterns, setRelearnPatterns] = useState(true);
+  const isOrgImport = (imp.type ?? "PROSPECTS") === "ORGANIZATIONS";
+  const reviewFilters = isOrgImport ? ORG_REVIEW_FILTERS : PROSPECT_REVIEW_FILTERS;
 
-  async function loadSummary() {
+  const loadSummary = useCallback(async () => {
     const res = await fetch(`/api/imports/${imp.id}/staging/summary`);
     if (!res.ok) return;
     const data = (await res.json()) as { summary: StagingSummary };
     setSummary(data.summary);
-  }
+  }, [imp.id]);
 
   useEffect(() => {
     if (imp.status === "REVIEW") {
@@ -731,7 +742,7 @@ function ReviewStep({
         .then((d) => setReviewMeta(d))
         .catch(() => {});
     }
-  }, [imp.id, imp.status]);
+  }, [imp.id, imp.status, loadSummary]);
 
   useEffect(() => {
     void fetch("/api/admin/users")
@@ -778,7 +789,12 @@ function ReviewStep({
     await fetch(`/api/imports/${imp.id}/review`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enrichAfterImport }),
+      body: JSON.stringify({
+        enrichAfterImport: isOrgImport ? false : enrichAfterImport,
+        orgImportOptions: isOrgImport
+          ? { linkProspectsByDomain, relearnPatterns }
+          : undefined,
+      }),
     });
     const res = await fetch(`/api/imports/${imp.id}/commit`, {
       method: "POST",
@@ -816,8 +832,8 @@ function ReviewStep({
   return (
     <div className="space-y-4">
       <h2 className="text-sm font-semibold">Review</h2>
-      <PossibleDuplicatesPanel importId={imp.id} />
-      {reviewMeta?.newCampaigns.length ? (
+      {!isOrgImport ? <PossibleDuplicatesPanel importId={imp.id} /> : null}
+      {reviewMeta?.newCampaigns?.length ? (
         <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
           Will create {reviewMeta.newCampaigns.length} new campaign
           {reviewMeta.newCampaigns.length === 1 ? "" : "s"}:{" "}
@@ -837,7 +853,7 @@ function ReviewStep({
         </p>
       ) : null}
       <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        {REVIEW_FILTERS.map((card) => {
+        {reviewFilters.map((card) => {
           const count =
             card.key === "NEW"
               ? s.new
@@ -950,77 +966,107 @@ function ReviewStep({
         </a>
       </div>
 
-      <div className="rounded border border-zinc-200 p-3 text-xs space-y-2">
-        <p className="font-medium">Conflict rules (global)</p>
-        <div className="flex flex-wrap gap-2">
-          <select
-            className="rounded border px-2 py-1"
-            value={conflictRuleField}
-            onChange={(e) => setConflictRuleField(e.target.value)}
-          >
-            {[
-              "firstName",
-              "lastName",
-              "title",
-              "organization",
-              "email",
-              "linkedinUrl",
-            ].map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
-          <select
-            className="rounded border px-2 py-1"
-            value={conflictRule}
-            onChange={(e) => setConflictRule(e.target.value)}
-          >
-            <option value="keep_existing">Keep existing</option>
-            <option value="use_incoming">Use incoming</option>
-            <option value="incoming_if_empty">Use incoming if empty</option>
-          </select>
-          <button
-            type="button"
-            className="rounded bg-zinc-800 px-2 py-1 text-white"
-            onClick={() => void saveConflictRules()}
-          >
-            Save rule
-          </button>
-          <button
-            type="button"
-            className="rounded border px-2 py-1"
-            onClick={() => void applyBulkResolution()}
-          >
-            Apply to all conflicts for field
-          </button>
+      {!isOrgImport ? (
+        <div className="rounded border border-zinc-200 p-3 text-xs space-y-2">
+          <p className="font-medium">Conflict rules (global)</p>
+          <div className="flex flex-wrap gap-2">
+            <select
+              className="rounded border px-2 py-1"
+              value={conflictRuleField}
+              onChange={(e) => setConflictRuleField(e.target.value)}
+            >
+              {[
+                "firstName",
+                "lastName",
+                "title",
+                "organization",
+                "email",
+                "linkedinUrl",
+              ].map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+            <select
+              className="rounded border px-2 py-1"
+              value={conflictRule}
+              onChange={(e) => setConflictRule(e.target.value)}
+            >
+              <option value="keep_existing">Keep existing</option>
+              <option value="use_incoming">Use incoming</option>
+              <option value="incoming_if_empty">Use incoming if empty</option>
+            </select>
+            <button
+              type="button"
+              className="rounded bg-zinc-800 px-2 py-1 text-white"
+              onClick={() => void saveConflictRules()}
+            >
+              Save rule
+            </button>
+            <button
+              type="button"
+              className="rounded border px-2 py-1"
+              onClick={() => void applyBulkResolution()}
+            >
+              Apply to all conflicts for field
+            </button>
+          </div>
         </div>
-      </div>
+      ) : null}
 
-      <label className="flex items-center gap-2 text-sm">
-        Assign all new prospects to
-        <select
-          className="rounded border px-2 py-1 text-sm"
-          value={assignTo}
-          onChange={(e) => setAssignTo(e.target.value)}
-        >
-          <option value="">—</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {isOrgImport ? (
+        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={linkProspectsByDomain}
+              onChange={(e) => setLinkProspectsByDomain(e.target.checked)}
+            />
+            Link existing prospects to these organizations by email domain
+            {reviewMeta?.linkableProspects != null ? (
+              <span className="text-muted-foreground">
+                ({reviewMeta.linkableProspects.toLocaleString()} may be linked)
+              </span>
+            ) : null}
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={relearnPatterns}
+              onChange={(e) => setRelearnPatterns(e.target.checked)}
+            />
+            Re-learn email patterns for affected organizations
+          </label>
+        </div>
+      ) : (
+        <>
+          <label className="flex items-center gap-2 text-sm">
+            Assign all new prospects to
+            <select
+              className="rounded border px-2 py-1 text-sm"
+              value={assignTo}
+              onChange={(e) => setAssignTo(e.target.value)}
+            >
+              <option value="">—</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={enrichAfterImport}
-          onChange={(e) => setEnrichAfterImport(e.target.checked)}
-        />
-        Enrich prospects without email after import
-      </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={enrichAfterImport}
+              onChange={(e) => setEnrichAfterImport(e.target.checked)}
+            />
+            Enrich prospects without email after import
+          </label>
+        </>
+      )}
 
       <button
         type="button"

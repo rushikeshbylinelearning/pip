@@ -1,6 +1,7 @@
 import type { SessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { prisma, type DbTransactionClient } from "@/lib/db";
 import { extractDomain, normalizeEmail } from "@/lib/normalize";
+import { isPaidEnrichmentEnabled } from "@/lib/feature-flags";
 import { verifyEmail, localSkipsProvider } from "@/modules/intelligence/verify";
 import { getCatchAllReuse, markDomainCatchAll } from "@/modules/intelligence/catch-all";
 import {
@@ -31,7 +32,7 @@ import { prospectVisibilityWhere } from "@/modules/prospects/service";
 
 export type VerifyTrigger = "user" | "bulk" | "outreach" | "reverify";
 
-type Tx = Prisma.TransactionClient;
+type Tx = DbTransactionClient;
 
 export function isWithinReverifyWindow(
   lastVerifiedAt: Date | null,
@@ -250,6 +251,19 @@ export async function runVerifyOnProspectEmail(
     orderBy: { createdAt: "desc" },
     select: { createdAt: true },
   });
+
+  if (!(await isPaidEnrichmentEnabled())) {
+    const updated = await prisma.prospectEmail.findUnique({
+      where: { id: row.id },
+      select: { status: true },
+    });
+    return {
+      ok: true,
+      status: updated?.status ?? local.status,
+      spentCredits: 0,
+      skippedProvider: "paid_enrichment_disabled",
+    };
+  }
 
   const catchAll = await getCatchAllReuse(row.email, settings.reVerifyDays);
   const decision = shouldRunProvider({
