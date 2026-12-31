@@ -64,61 +64,104 @@ Pause/cancel from import detail. Undo rolls back a completed import (admin).
 
 Imports require the **worker** running (`npm run worker` or `dev:all`). The UI shows a red banner if the worker heartbeat is stale.
 
-## Production deploy (Ubuntu 24.04 VPS)
+## Production (AlmaLinux VPS)
 
-### 1. Environment
+Live site: [https://pip.bylinelms.com](https://pip.bylinelms.com). Host Nginx terminates HTTPS and proxies to Docker Nginx at `127.0.0.1:3102`. Do not publish container ports 80/443. Do not run Certbot inside this Compose project. Host PostgreSQL on `127.0.0.1:5432` is a separate service (CRM / other apps); PIP Postgres is the Docker volume `pip_pgdata` and is not published on the host.
 
-Copy `.env.production.example` to `.env` on the server (Compose reads it automatically):
+### Paths
 
-```env
-POSTGRES_PASSWORD=long-random-password
-SESSION_SECRET=long-random-secret
-# optional
-DOMAIN=pip.example.com
-```
+| Role | Path |
+|------|------|
+| Application config / secrets | `/var/www/pip/app/.env` (VPS only, never commit) |
+| Git checkout | `/var/www/pip/repo` |
+| Immutable releases | `/var/www/pip/releases/<sha>` |
+| Upload storage (bind mount) | `/var/www/pip/storage` → container `/storage` |
+| DB backups | `/var/www/pip/backups` |
+| Postgres volume | `pip_pgdata` (external, never delete) |
+| Root deploy script | `/usr/local/sbin/pip-deploy` (root:root, mode 750) |
 
-If you change `POSTGRES_PASSWORD` after Postgres has initialized, recreate the database volume (`docker compose -f docker-compose.prod.yml down -v` — **destroys data**).
+Compose project name is `pip`. Containers: `pip-postgres-1`, `pip-app-1`, `pip-worker-1`, `pip-nginx-1`.
 
-### 2. TLS (first time)
+### Secrets
 
-Use HTTP-only bootstrap (`deploy/nginx/conf.d/pip-http-only.conf.example` → `pip.conf`), start stack, obtain certs, then switch to full `pip.conf`:
+Production `.env` lives only at `/var/www/pip/app/.env`. It must be a regular file owned by `root:root` with mode `600`. The deploy script rejects any other ownership, mode, symlink, or resolved path and does not chmod or chown the secrets file. Required keys: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SESSION_SECRET`, `SETTINGS_ENCRYPTION_KEY`. `SETTINGS_ENCRYPTION_KEY` encrypts stored AI, enrichment, and verification API keys. `DATABASE_URL` is **optional**. App and worker construct it at startup from `POSTGRES_*` using Node `encodeURIComponent`, always targeting `postgres:5432`. Do not point PIP at host localhost or the public VPS IP.
+
+### GitHub Actions (`ci.yml` only)
+
+- Push to `master` and pull requests to `master` run Node 22 CI (`npm ci --legacy-peer-deps`, lint, test, production build, Compose/Nginx/script checks).
+- Pull requests **never** deploy.
+- Push to `master` or `workflow_dispatch` on `master` deploys after CI passes. The deploy SHA is always this workflow commit (`github.sha`); there is no manually supplied SHA.
+- Production deploys are serialized (`pip-production-deploy`); an in-progress deploy is never cancelled.
+
+SSH secrets (existing repository secrets; do not duplicate):
+
+- `PIP_SSH_PRIVATE_KEY`
+- `PIP_SSH_HOST`
+- `PIP_SSH_USER`
+- `PIP_SSH_PORT` (optional; default 22)
+- `PIP_SSH_KNOWN_HOSTS` (required; no `ssh-keyscan` fallback)
+
+The deploy job SSHes as `pipdeploy` and runs **only**:
+
+`sudo /usr/local/sbin/pip-deploy <sha>`
+
+That matches sudoers: `pipdeploy ALL=(root) NOPASSWD: /usr/local/sbin/pip-deploy`. Do not add `pipdeploy` to the Docker group or grant unrestricted sudo.
+
+### Synchronize the root-owned deploy script (not a deployment)
+
+GitHub cannot replace `/usr/local/sbin/pip-deploy`. After reviewing `scripts/pip-deploy.sh` in git, compute its SHA-256 and install that exact file as root. The installer is a separate root-only operation; GitHub Actions must never run it. It stages a private copy under `/usr/local/sbin`, re-checks the hash, validates Bash syntax on the staged copy, and installs atomically as `root:root` `750`:
 
 ```bash
-cp deploy/nginx/conf.d/pip-http-only.conf.example deploy/nginx/conf.d/pip.conf
-docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml run --rm certbot certonly \
-  --webroot -w /var/www/certbot -d pip.example.com --email you@example.com --agree-tos
+sha256sum /path/to/scripts/pip-deploy.sh
+sudo bash /path/to/scripts/install-pip-deploy.sh /path/to/scripts/pip-deploy.sh <reviewed-sha256>
 ```
 
-Replace `YOUR_DOMAIN` in `deploy/nginx/conf.d/pip.conf` (restore the TLS version from git if you overwrote it with the HTTP-only file), then reload nginx:
+Compare the printed source hash with the reviewed value immediately before installation. Passing the expected SHA-256 makes the installer refuse a mismatched file. This does **not** start or recreate containers.
+
+### Automatic deploy
+
+1. Root has installed the reviewed `/usr/local/sbin/pip-deploy`.
+2. Push to `master`.
+3. CI must pass, then Actions SSHes and runs `sudo /usr/local/sbin/pip-deploy <github.sha>`.
+
+### Manual deploy
+
+Actions → CI → Run workflow on `master` (deploys the validated workflow commit). Or on the VPS as `pipdeploy`:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec nginx nginx -s reload
+sudo /usr/local/sbin/pip-deploy <40-char-lowercase-sha>
 ```
 
-Services:
+The root script takes an exclusive `flock`, verifies origin is exactly the trusted `rushikeshbylinelearning/pip` GitHub URL, fetches that commit, writes `/var/www/pip/releases/<sha>` via a secure staging directory (or reuses it only after a tree match of paths, types, contents, and permission modes), validates Compose, starts Postgres without recreating it if needed and waits until ready, writes and validates a pre-deploy dump, builds `pip-app:<sha>`, runs `prisma migrate deploy` only, recreates **app, worker, and Docker Nginx only**, then checks `/api/health` on the app container, `http://127.0.0.1:3102/api/health`, and `https://pip.bylinelms.com/api/health`. Backup retention runs only after those checks succeed.
 
-- **app** — Next standalone, `prisma migrate deploy` on start
-- **worker** — `npm run worker`, 60s grace on stop
-- **postgres** — not published to host; tuned for 8–16GB RAM
-- **nginx** — 80→443, 10MB body, 300s proxy read timeout
-- **pip_storage** volume — shared by app + worker (`STORAGE_DIR=/storage`)
+The deploy script verifies repository provenance for the requested SHA. It does not itself prove that an arbitrary manually supplied SHA passed GitHub Actions CI. The normal GitHub Actions path deploys only its validated `github.sha`.
 
-### 3. Health
+Never run `docker compose down` against this project.
 
-`GET /api/health` — public (no auth); DB ping + worker heartbeat (&lt; 2 min). Returns **503** if unhealthy (for load balancers).
+### Verify a running deployment
 
-### 4. Backups
-
-Cron (as root or deploy user):
-
-```cron
-15 2 * * * cd /opt/pip && set -a && . ./.env && set -a && DATABASE_URL=postgresql://pip:$POSTGRES_PASSWORD@localhost:5432/pip STORAGE_DIR=/opt/pip/storage BACKUP_DIR=/opt/pip/backups RCLONE_REMOTE=remote:pip ./scripts/backup.sh >> /var/log/pip-backup.log 2>&1
+```bash
+curl -sS http://127.0.0.1:3102/api/health
+curl -sS https://pip.bylinelms.com/api/health
+docker inspect -f '{{.Config.Image}} {{.State.Status}}' pip-app-1 pip-worker-1 pip-nginx-1 pip-postgres-1
 ```
 
-Adjust `DATABASE_URL` if you expose Postgres on the host for backups, or run `backup.sh` from a sidecar container.
+Success is HTTP 200 with `{"ok":true,"db":true,"worker":true}` (extra diagnostic fields may be present). HTTP 503 if DB or worker heartbeat (2 min) fails. `/api/health` is public (no auth).
 
-Restore: see `scripts/restore.sh` (destructive to `public` schema).
+### Failed deployment recovery
+
+- Deploy does **not** automatically restore the database.
+- Postgres container and `pip_pgdata` are left running.
+- Pre-deploy dumps: `/var/www/pip/backups/pip-pre-deploy-<sha>-<timestamp>.dump`. Retention keeps at least the 5 newest dumps and only deletes older dumps after 14 days.
+- To roll back application code: `sudo /usr/local/sbin/pip-deploy <previous-good-sha>` (schema must still be compatible).
+- To restore a dump (`scripts/restore.sh`) drops `public` — disaster recovery only, never a routine rollback.
+- Non-backward-compatible migrations cannot be undone by restarting an old image. Prefer additive migrations.
+
+### Database migrations
+
+- Production applies **only** `prisma migrate deploy` after a verified `pg_dump`.
+- App/worker do **not** migrate on start unless `PIP_RUN_MIGRATIONS=1` (deploy one-off).
+- Never `prisma migrate reset`, never `db push` as a production substitute, never `seed-synthetic` on production.
 
 ## Security notes (production pass)
 

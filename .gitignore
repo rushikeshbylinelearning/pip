@@ -20,8 +20,9 @@
 # production
 /build
 
-# upload storage
+# upload storage and local DB dumps
 /storage/
+/backups/
 
 # misc
 .DS_Store

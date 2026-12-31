@@ -1,3 +1,18 @@
+# Production Compose for the existing VPS stack (project name MUST remain "pip").
+#
+# Matches live containers: pip-postgres-1, pip-app-1, pip-worker-1, pip-nginx-1
+# Postgres data: existing named volume pip_pgdata (never delete/rename).
+# App storage: host bind /var/www/pip/storage -> /storage (not a named volume).
+# Public TLS: host Nginx. This file must not publish 80/443.
+# Host PostgreSQL on 127.0.0.1:5432 is unrelated; do not publish container 5432.
+#
+# DATABASE_URL is optional in /var/www/pip/app/.env. App and worker construct it
+# from POSTGRES_* with URL-encoding inside the container.
+#
+# Deploy via sudo /usr/local/sbin/pip-deploy <sha> (never docker compose down).
+
+name: pip
+
 services:
   postgres:
     image: postgres:16
@@ -25,32 +40,52 @@ services:
       retries: 5
 
   app:
-    build: .
+    image: pip-app:${PIP_IMAGE_TAG:?set PIP_IMAGE_TAG to the git commit SHA}
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-pip}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pip}
+      POSTGRES_USER: ${POSTGRES_USER:-pip}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-pip}
+      DATABASE_URL: ${DATABASE_URL:-}
       STORAGE_DIR: /storage
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
       NODE_ENV: production
     volumes:
-      - pip_storage:/storage
+      - /var/www/pip/storage:/storage
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
 
   worker:
-    build: .
+    image: pip-app:${PIP_IMAGE_TAG:?set PIP_IMAGE_TAG to the git commit SHA}
     restart: always
     stop_grace_period: 60s
-    entrypoint: []
     command: ["npm", "run", "worker"]
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-pip}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pip}
+      POSTGRES_USER: ${POSTGRES_USER:-pip}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-pip}
+      DATABASE_URL: ${DATABASE_URL:-}
       STORAGE_DIR: /storage
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
       NODE_ENV: production
       TSX_TSCONFIG_PATH: /app/tsconfig.json
     volumes:
-      - pip_storage:/storage
+      - /var/www/pip/storage:/storage
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,27 +94,14 @@ services:
     image: nginx:1.27-alpine
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:3102:80"
     volumes:
       - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./deploy/nginx/conf.d:/etc/nginx/conf.d:ro
-      - certbot_www:/var/www/certbot:ro
-      - certbot_certs:/etc/letsencrypt:ro
     depends_on:
       - app
 
-  certbot:
-    image: certbot/certbot:latest
-    volumes:
-      - certbot_www:/var/www/certbot
-      - certbot_certs:/etc/letsencrypt
-    entrypoint: /bin/sh -c
-    command: >
-      "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h; done"
-
 volumes:
   pgdata:
-  pip_storage:
-  certbot_www:
-  certbot_certs:
+    external: true
+    name: pip_pgdata

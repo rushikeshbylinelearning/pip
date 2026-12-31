@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: pip-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install
+        run: npm ci --legacy-peer-deps
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Production config checks
+        run: bash scripts/validate-prod-config.sh
+
+      - name: Secret tracking check
+        run: |
+          tracked="$(git ls-files | grep -E '(^|/)\.env' | grep -vE '\.example$' || true)"
+          if [ -n "$tracked" ]; then
+            echo "Tracked env files are not allowed"
+            printf '%s\n' "$tracked"
+            exit 1
+          fi
+
+  deploy:
+    needs: validate
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pip-production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Confirm deploy SHA is this validated workflow commit
+        env:
+          PIP_DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          if ! printf '%s' "$PIP_DEPLOY_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "github.sha must be exactly 40 lowercase hexadecimal characters"
+            exit 1
+          fi
+
+      - name: Configure SSH
+        env:
+          PIP_SSH_PRIVATE_KEY: ${{ secrets.PIP_SSH_PRIVATE_KEY }}
+          PIP_SSH_KNOWN_HOSTS: ${{ secrets.PIP_SSH_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          if [ -z "$PIP_SSH_PRIVATE_KEY" ]; then
+            echo "PIP_SSH_PRIVATE_KEY is required"
+            exit 1
+          fi
+          if [ -z "$PIP_SSH_KNOWN_HOSTS" ]; then
+            echo "PIP_SSH_KNOWN_HOSTS is required; refusing to probe remote host keys"
+            exit 1
+          fi
+          printf '%s\n' "$PIP_SSH_PRIVATE_KEY" > ~/.ssh/id_pip
+          printf '%s\n' "$PIP_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_pip ~/.ssh/known_hosts
+
+      - name: Deploy over SSH
+        env:
+          PIP_SSH_HOST: ${{ secrets.PIP_SSH_HOST }}
+          PIP_SSH_USER: ${{ secrets.PIP_SSH_USER }}
+          PIP_SSH_PORT: ${{ secrets.PIP_SSH_PORT }}
+          PIP_DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$PIP_SSH_HOST" ] || [ -z "$PIP_SSH_USER" ]; then
+            echo "PIP_SSH_HOST and PIP_SSH_USER are required"
+            exit 1
+          fi
+          if ! printf '%s' "$PIP_DEPLOY_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "Refusing SSH: deploy SHA is not a 40-character lowercase hex commit"
+            exit 1
+          fi
+          PORT="${PIP_SSH_PORT:-22}"
+          ssh -i ~/.ssh/id_pip \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -p "$PORT" \
+            "${PIP_SSH_USER}@${PIP_SSH_HOST}" \
+            "sudo /usr/local/sbin/pip-deploy ${PIP_DEPLOY_SHA}"

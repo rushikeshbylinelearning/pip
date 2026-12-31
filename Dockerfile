@@ -31,7 +31,8 @@ COPY --from=builder /app/src ./src
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY scripts/docker-entrypoint-app.sh /entrypoint-app.sh
-RUN chmod +x /entrypoint-app.sh && chown -R nodejs:nodejs /app
+COPY scripts/ensure-database-url.js /ensure-database-url.js
+RUN chmod +x /entrypoint-app.sh && chown -R nodejs:nodejs /app /ensure-database-url.js
 
 USER nodejs
 EXPOSE 3000
