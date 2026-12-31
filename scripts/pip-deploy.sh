@@ -293,8 +293,15 @@ git_as_repo_owner() {
   fi
 }
 
+require_image_tag_sha() {
+  if [[ ! "${SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+    die "Refusing Compose: commit SHA is missing or malformed"
+  fi
+}
+
 compose() {
-  docker compose \
+  require_image_tag_sha
+  PIP_IMAGE_TAG="$SHA" docker compose \
     --project-name "$COMPOSE_PROJECT" \
     --env-file "$ENV_FILE" \
     --project-directory "$RELEASE_DIR" \
@@ -724,10 +731,11 @@ wait_for_health() {
 
 verify_direct_app() {
   log "Checking app container /api/health"
+  require_image_tag_sha
   local deadline=$((SECONDS + HEALTH_WAIT_SECONDS))
   local out=""
   while (( SECONDS < deadline )); do
-    if out="$(timeout 15 docker compose \
+    if out="$(PIP_IMAGE_TAG="$SHA" timeout 15 docker compose \
       --project-name "$COMPOSE_PROJECT" \
       --env-file "$ENV_FILE" \
       --project-directory "$RELEASE_DIR" \
@@ -749,6 +757,7 @@ main() {
   if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
     die "Usage: $0 <40-char-lowercase-git-sha>"
   fi
+  export PIP_IMAGE_TAG="$SHA"
 
   validate_privileged_paths
   open_deploy_lock
@@ -766,7 +775,6 @@ main() {
   fi
 
   export COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT"
-  export PIP_IMAGE_TAG="$SHA"
 
   verify_sha_in_repo
   create_release

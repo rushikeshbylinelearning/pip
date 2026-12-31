@@ -173,6 +173,27 @@ check "unset inherited PIP_IMAGE_TAG" grep -q 'PIP_IMAGE_TAG' "$DEPLOY"
 check "explicit unix docker socket" grep -q 'DOCKER_HOST="unix:///var/run/docker.sock"' "$DEPLOY"
 check "export intentional COMPOSE_PROJECT_NAME" grep -q 'export COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT"' "$DEPLOY"
 check "export intentional PIP_IMAGE_TAG" grep -q 'export PIP_IMAGE_TAG="$SHA"' "$DEPLOY"
+check "compose helper binds validated PIP_IMAGE_TAG" grep -q 'PIP_IMAGE_TAG="$SHA" docker compose' "$DEPLOY"
+check "health-check Compose binds validated PIP_IMAGE_TAG" grep -q 'PIP_IMAGE_TAG="$SHA" timeout 15 docker compose' "$DEPLOY"
+if awk '/^main\(\) \{/,/^}/' "$DEPLOY" | awk '
+  /\[\[ ! "\$SHA" =~ \^\[0-9a-f\]\{40\}\$ \]\]/ { sha=NR }
+  /export PIP_IMAGE_TAG="\$SHA"/ { tag=NR }
+  /validate_compose/ { compose=NR }
+  END { exit !(sha && tag && compose && sha < tag && tag < compose) }
+'; then
+  echo "OK  SHA is validated and exported as PIP_IMAGE_TAG before Compose"
+else
+  echo "FAIL SHA must be validated and exported as PIP_IMAGE_TAG before Compose"
+  fail=1
+fi
+compose_invocations="$(grep -n 'docker compose' "$DEPLOY" | grep -v 'NEVER runs docker compose' || true)"
+if printf '%s\n' "$compose_invocations" | grep -vq 'PIP_IMAGE_TAG="$SHA"'; then
+  echo "FAIL every docker compose invocation must bind PIP_IMAGE_TAG to the validated SHA"
+  printf '%s\n' "$compose_invocations"
+  fail=1
+else
+  echo "OK  every docker compose invocation binds PIP_IMAGE_TAG to the validated SHA"
+fi
 check "env file root:root check" grep -q 'must be owned by root:root' "$DEPLOY"
 check "env file mode 600 check" grep -q 'permission mode must be exactly 600' "$DEPLOY"
 check "env file resolved path check" grep -q '/var/www/pip/app/.env' "$DEPLOY"

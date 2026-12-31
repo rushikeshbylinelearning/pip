@@ -1,0 +1,102 @@
+﻿diff --git a/scripts/pip-deploy.sh b/scripts/pip-deploy.sh
+index de2365a..f555376 100644
+--- a/scripts/pip-deploy.sh
++++ b/scripts/pip-deploy.sh
+@@ -286,22 +286,29 @@ require_free_space() {
+ git_as_repo_owner() {
+   local owner
+   owner="$(stat -c '%U' "$REPO_DIR")"
+   if [[ "$owner" == "root" ]]; then
+     git -C "$REPO_DIR" "$@"
+   else
+     runuser -u "$owner" -- git -C "$REPO_DIR" "$@"
+   fi
+ }
+ 
++require_image_tag_sha() {
++  if [[ ! "${SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
++    die "Refusing Compose: commit SHA is missing or malformed"
++  fi
++}
++
+ compose() {
+-  docker compose \
++  require_image_tag_sha
++  PIP_IMAGE_TAG="$SHA" docker compose \
+     --project-name "$COMPOSE_PROJECT" \
+     --env-file "$ENV_FILE" \
+     --project-directory "$RELEASE_DIR" \
+     -f "$RELEASE_DIR/docker-compose.prod.yml" \
+     "$@"
+ }
+ 
+ origin_is_trusted() {
+   case "$1" in
+     https://github.com/rushikeshbylinelearning/pip.git|\
+@@ -717,24 +724,25 @@ wait_for_health() {
+     echo "Last health body:" >&2
+     cat "$HEALTH_TMP" >&2 || true
+   fi
+   rm -f "$HEALTH_TMP"
+   HEALTH_TMP=""
+   return 1
+ }
+ 
+ verify_direct_app() {
+   log "Checking app container /api/health"
++  require_image_tag_sha
+   local deadline=$((SECONDS + HEALTH_WAIT_SECONDS))
+   local out=""
+   while (( SECONDS < deadline )); do
+-    if out="$(timeout 15 docker compose \
++    if out="$(PIP_IMAGE_TAG="$SHA" timeout 15 docker compose \
+       --project-name "$COMPOSE_PROJECT" \
+       --env-file "$ENV_FILE" \
+       --project-directory "$RELEASE_DIR" \
+       -f "$RELEASE_DIR/docker-compose.prod.yml" \
+       exec -T app node -e "fetch('http://127.0.0.1:3000/api/health').then(async(r)=>{const t=await r.text(); console.log(t); const d=JSON.parse(t); process.exit(d.ok&&d.db&&d.worker?0:1)}).catch(e=>{console.error(e); process.exit(1)})" 2>&1)"; then
+       printf '%s\n' "$out"
+       log "app container healthy"
+       return 0
+     fi
+     sleep 5
+@@ -742,38 +750,38 @@ verify_direct_app() {
+   echo "App container health check failed" >&2
+   printf '%s\n' "$out" >&2 || true
+   return 1
+ }
+ 
+ main() {
+   SHA="${1:-}"
+   if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+     die "Usage: $0 <40-char-lowercase-git-sha>"
+   fi
++  export PIP_IMAGE_TAG="$SHA"
+ 
+   validate_privileged_paths
+   open_deploy_lock
+ 
+   local missing_keys=0
+   local key
+   for key in POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB SESSION_SECRET; do
+     if ! grep -q "^${key}=" "$ENV_FILE"; then
+       echo "Missing ${key} in env file" >&2
+       missing_keys=1
+     fi
+   done
+   if [[ "$missing_keys" -ne 0 ]]; then
+     exit 1
+   fi
+ 
+   export COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT"
+-  export PIP_IMAGE_TAG="$SHA"
+ 
+   verify_sha_in_repo
+   create_release
+   validate_compose
+   ensure_postgres_running
+   backup_postgres
+   build_images
+   run_migrations
+   deploy_app_worker_nginx
+   if ! verify_direct_app; then
