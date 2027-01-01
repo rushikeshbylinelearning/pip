@@ -424,9 +424,6 @@ write_tree_manifest() {
   : > "$out"
   while IFS= read -r -d '' path; do
     rel="${path#"$root"/}"
-    if [[ "$path" == "$root" ]]; then
-      rel="."
-    fi
     type="$(stat -c '%F' -- "$path")"
     mode="$(stat -c '%a' -- "$path")"
     case "$type" in
@@ -441,7 +438,7 @@ write_tree_manifest() {
         die "Rejected: cannot manifest unexpected file type"
         ;;
     esac
-  done < <(find -P "$root" -print0 | sort -z)
+  done < <(find -P "$root" -mindepth 1 -print0 | sort -z)
 }
 
 release_trees_match() {

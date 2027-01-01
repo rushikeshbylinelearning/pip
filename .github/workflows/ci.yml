@@ -34,6 +34,19 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Deployment script syntax checks
+        run: |
+          bash -n scripts/pip-deploy.sh
+          bash -n scripts/test-pip-release-integrity.sh
+          bash -n scripts/test-pip-image-tag.sh
+          bash -n scripts/validate-prod-config.sh
+
+      - name: Release integrity regression tests
+        run: bash scripts/test-pip-release-integrity.sh
+
+      - name: Image-tag regression tests
+        run: bash scripts/test-pip-image-tag.sh
+
       - name: Production config checks
         run: bash scripts/validate-prod-config.sh
 

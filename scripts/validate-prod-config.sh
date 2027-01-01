@@ -89,7 +89,10 @@ if [[ -f "$CI" ]]; then
     echo "OK  no host-key scanning"
   fi
   check "strict host key checking" grep -q 'StrictHostKeyChecking=yes' "$CI"
-  if grep -q 'bash -s' "$CI" || grep -q 'pip-deploy.sh' "$CI"; then
+  if grep -q 'bash -s' "$CI"; then
+    echo "FAIL workflow pipes or invokes repo pip-deploy.sh over SSH"
+    fail=1
+  elif grep 'pip-deploy.sh' "$CI" | grep -Ev '^[[:space:]]*bash -n scripts/pip-deploy\.sh[[:space:]]*$' | grep -q .; then
     echo "FAIL workflow pipes or invokes repo pip-deploy.sh over SSH"
     fail=1
   else
