@@ -19,7 +19,7 @@
   --card-foreground: hsl(240 10% 3.9%);
   --popover: hsl(0 0% 100%);
   --popover-foreground: hsl(240 10% 3.9%);
-  --primary: hsl(243 75% 59%);
+  --primary: hsl(0 72% 51%);
   --primary-foreground: hsl(0 0% 100%);
   --secondary: hsl(240 4.8% 95.9%);
   --secondary-foreground: hsl(240 5.9% 10%);
@@ -31,8 +31,8 @@
   --destructive-foreground: hsl(0 0% 98%);
   --border: hsl(240 5.9% 90%);
   --input: hsl(240 5.9% 90%);
-  --ring: hsl(243 75% 59%);
-  --chart-1: hsl(243 75% 59%);
+  --ring: hsl(0 72% 51%);
+  --chart-1: hsl(0 72% 51%);
   --chart-2: hsl(160 84% 39%);
   --chart-3: hsl(221 83% 53%);
   --chart-4: hsl(43 96% 56%);
@@ -46,7 +46,7 @@
   --card-foreground: hsl(0 0% 98%);
   --popover: hsl(240 10% 5%);
   --popover-foreground: hsl(0 0% 98%);
-  --primary: hsl(243 75% 62%);
+  --primary: hsl(0 72% 55%);
   --primary-foreground: hsl(0 0% 100%);
   --secondary: hsl(240 3.7% 15.9%);
   --secondary-foreground: hsl(0 0% 98%);
@@ -58,7 +58,7 @@
   --destructive-foreground: hsl(0 0% 98%);
   --border: hsl(240 3.7% 15.9%);
   --input: hsl(240 3.7% 15.9%);
-  --ring: hsl(243 75% 62%);
+  --ring: hsl(0 72% 55%);
 }
 
 @theme inline {

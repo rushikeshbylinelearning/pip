@@ -57,14 +57,14 @@ function buildTheme(dark: boolean, rowHeight: number) {
       foregroundColor: dark ? "#fafafa" : "#18181b",
       rowHoverColor: dark ? "rgba(255,255,255,0.04)" : "#fafafa",
       selectedRowBackgroundColor: dark
-        ? "rgba(79, 70, 229, 0.2)"
-        : "rgba(79, 70, 229, 0.08)",
+        ? "rgba(220, 38, 38, 0.2)"
+        : "rgba(220, 38, 38, 0.08)",
       rowBorder: { width: 1, color: dark ? "#27272a" : "#e4e4e7" },
       columnBorder: false,
       headerColumnBorder: false,
       wrapperBorder: false,
-      accentColor: "#4f46e5",
-      checkboxCheckedBackgroundColor: "#4f46e5",
+      accentColor: "#dc2626",
+      checkboxCheckedBackgroundColor: "#dc2626",
       dataFontSize: 13,
     });
 }
