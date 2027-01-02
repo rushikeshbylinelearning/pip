@@ -1,24 +1,12 @@
 import { prisma } from "@/lib/db";
-import { extractDomain, normalizeEmail } from "@/lib/normalize";
+import { normalizeEmail } from "@/lib/normalize";
 import { getPrimaryDomainForOrganization } from "@/modules/organizations/domain-service";
 import { getDomainPatternsForCandidates } from "@/modules/intelligence/candidate-patterns";
+import { type PatternTemplate } from "@/modules/intelligence/patterns";
 import {
-  generateLocalPart,
-  type PatternTemplate,
-} from "@/modules/intelligence/patterns";
-import { getScoringSettings } from "@/modules/intelligence/scoring-settings";
-import {
-  applyTakenCollision,
   computePlausibility,
-  domainConfidenceScore,
-  evidenceQualityScore,
-  hasMiddleName,
-  identityMatchScore,
-  isNonLatinName,
   labelFromPlausibility,
-  patternStrengthScore,
   type ScoreDimensions,
-  verificationResultScore,
 } from "@/modules/intelligence/scoring";
 import type {
   EmailCandidateGenerationMethod,
@@ -144,8 +132,6 @@ export const noopCandidateEnhancer: CandidateEnhancer = {
   },
 };
 
-let globalFreqCache: { at: number; map: Map<string, number> } | null = null;
-
 export async function getGlobalPatternFrequencies(exclude?: {
   email: string;
   first: string;
@@ -171,63 +157,6 @@ export function dedupeAddresses(
     out.push({ email: key, pattern: item.pattern });
   }
   return out;
-}
-
-async function resolvePatternList(
-  organizationId: string | undefined,
-  domain: string,
-  excludeEmail?: string | null,
-) {
-  let domainPatterns: Awaited<
-    ReturnType<typeof getDomainPatternsForCandidates>
-  >["patterns"] = [];
-  let fromGroup = false;
-  let conflicted = false;
-  let usedStale = false;
-
-  if (organizationId && excludeEmail) {
-    const { recomputeDomainPatterns } = await import(
-      "@/modules/intelligence/holdout-patterns"
-    );
-    const resolved = await recomputeDomainPatterns({
-      organizationId,
-      domain,
-      excludeEmail,
-    });
-    domainPatterns = resolved.patterns;
-    fromGroup = resolved.fromGroup;
-    conflicted = resolved.conflicted;
-    usedStale = resolved.usedStale;
-  } else if (organizationId) {
-    const resolved = await getDomainPatternsForCandidates({
-      organizationId,
-      domain,
-    });
-    domainPatterns = resolved.patterns;
-    fromGroup = resolved.fromGroup;
-    conflicted = resolved.conflicted;
-    usedStale = resolved.usedStale;
-  }
-
-  const patterns = domainPatterns.map((p) => p.pattern);
-  const set = new Set(patterns);
-  for (const p of FALLBACK_PATTERNS) {
-    if (!set.has(p)) patterns.push(p);
-  }
-  return { patterns, domainPatterns, fromGroup, conflicted, usedStale };
-}
-
-function addressesForPatterns(
-  input: GenerateCandidatesInput,
-  patternList: PatternTemplate[],
-): { email: string; pattern: PatternTemplate }[] {
-  const domain = input.domain.trim().toLowerCase();
-  const names = { first: input.first.trim(), last: input.last.trim() };
-  const raw = patternList.map((pattern) => ({
-    pattern,
-    email: `${generateLocalPart(pattern, names)}@${domain}`,
-  }));
-  return dedupeAddresses(raw);
 }
 
 function candidateLabelFromPermutation(
@@ -531,72 +460,6 @@ async function persistCandidates(
       update: data,
     });
   }
-}
-
-async function loadEnhancerContext(
-  input: GenerateCandidatesInput,
-  domain: string,
-  organizationId: string | null | undefined,
-): Promise<Pick<
-  CandidateEnhancerContext,
-  "organizationName" | "title" | "location" | "websiteHost" | "domains"
->> {
-  let title: string | null = null;
-  let location: string | null = null;
-  if (input.prospectId) {
-    const p = await prisma.prospect.findUnique({
-      where: { id: input.prospectId },
-      select: { title: true, location: true, city: true, country: true },
-    });
-    title = p?.title ?? null;
-    location = p?.location ?? p?.city ?? p?.country ?? null;
-  }
-  if (!organizationId) {
-    return { organizationName: null, title, location, websiteHost: null, domains: [] };
-  }
-  const org = await prisma.organization.findUnique({
-    where: { id: organizationId },
-    select: {
-      name: true,
-      website: true,
-      orgDomains: {
-        select: { domain: true, type: true, isCurrent: true, emailCount: true },
-      },
-    },
-  });
-  let websiteHost: string | null = null;
-  if (org?.website) {
-    try {
-      const u = new URL(org.website.includes("://") ? org.website : `https://${org.website}`);
-      websiteHost = u.hostname.replace(/^www\./, "").toLowerCase();
-    } catch {
-      websiteHost = org.website.replace(/^www\./, "").toLowerCase();
-    }
-  }
-  void domain;
-  return {
-    organizationName: org?.name ?? null,
-    title,
-    location,
-    websiteHost,
-    domains: (org?.orgDomains ?? []).map((d) => ({
-      domain: d.domain,
-      type: d.type,
-      isCurrent: d.isCurrent,
-      emailCount: d.emailCount,
-    })),
-  };
-}
-
-async function loadSampleLocalParts(organizationDomainId: string | null): Promise<string[]> {
-  if (!organizationDomainId) return [];
-  const rows = await prisma.patternEvidence.findMany({
-    where: { pattern: { organizationDomainId } },
-    select: { localPart: true },
-    take: 10,
-    orderBy: { observedAt: "desc" },
-  });
-  return rows.map((r) => r.localPart).filter(Boolean);
 }
 
 export function plausibilityToEmailStatus(

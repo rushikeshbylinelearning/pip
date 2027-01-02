@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type UserRow = {
   id: string;
@@ -135,7 +135,7 @@ export function UsersAccessPanel({ currentUserId }: { currentUserId: string }) {
   const [deleteRoleId, setDeleteRoleId] = useState<string | null>(null);
   const [moveToRoleId, setMoveToRoleId] = useState("");
 
-  async function reload() {
+  const reload = useCallback(async () => {
     const [accessRes, lookupRes] = await Promise.all([
       fetch("/api/admin/access/users"),
       fetch("/api/admin/access/lookups"),
@@ -152,15 +152,15 @@ export function UsersAccessPanel({ currentUserId }: { currentUserId: string }) {
       countries: lookupData.countries ?? [],
       users: lookupData.users ?? [],
     });
-    if (!invite.roleId && data.roles?.[0]) {
+    if (data.roles?.[0]) {
       const sales = data.roles.find((r: RoleRow) => r.name === "Sales") ?? data.roles[0];
-      setInvite((prev) => ({ ...prev, roleId: sales.id }));
+      setInvite((prev) => (prev.roleId ? prev : { ...prev, roleId: sales.id }));
     }
-  }
+  }, []);
 
   useEffect(() => {
     void reload();
-  }, []);
+  }, [reload]);
 
   const filtered = useMemo(
     () =>

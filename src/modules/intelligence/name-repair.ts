@@ -77,8 +77,8 @@ export function proposeClearNameRepair(input: {
     }
   }
 
-  let workingFirst = first.replace(HONORIFIC_PREFIX, "").trim();
-  let workingLast = stripCredentials(last);
+  const workingFirst = first.replace(HONORIFIC_PREFIX, "").trim();
+  const workingLast = stripCredentials(last);
   if (HONORIFIC.test(first) && splitNameTokens(workingLast).length >= 2) {
     const tokens = splitNameTokens(workingLast).filter((t) => !isInitial(t));
     if (tokens.length >= 2) {

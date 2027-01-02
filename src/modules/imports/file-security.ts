@@ -8,7 +8,8 @@ import {
 /**
  * Malware scan hook — extend with ClamAV / Defender integration when configured.
  */
-export async function scanUploadedFile(_path: string): Promise<void> {
+export async function scanUploadedFile(path: string): Promise<void> {
+  void path;
   if (process.env.IMPORT_MALWARE_SCAN_URL) {
     // Reserved for external scanner integration
   }
