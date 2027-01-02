@@ -362,7 +362,7 @@ export async function checkOrganizationDomainsBatch(
   for (let i = 0; i < unique.length; i += concurrency) {
     const slice = unique.slice(i, i + concurrency);
     const results = await Promise.all(
-      slice.map(async (d) => {
+      slice.map(async (d): Promise<number> => {
         const info = await getDomainDnsInfo(d);
         if (info.timedOut) return 0;
         const provider = detectMxProvider(info.mxHosts);
