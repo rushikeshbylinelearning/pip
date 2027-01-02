@@ -1,5 +1,6 @@
 import { PrismaClient, UserRole } from "@prisma/client";
 import { hashPassword } from "../src/lib/password";
+import { ROLE_KEYS } from "../src/lib/permissions";
 
 const prisma = new PrismaClient();
 
@@ -15,6 +16,14 @@ async function main() {
 
   const normalizedEmail = email.trim().toLowerCase();
   const passwordHash = await hashPassword(password);
+  const adminRole = await prisma.role.findUnique({
+    where: { key: ROLE_KEYS.ADMIN },
+    select: { id: true },
+  });
+  if (!adminRole) {
+    console.error("Admin role is not seeded. Run database migrations first.");
+    process.exit(1);
+  }
 
   const user = await prisma.user.upsert({
     where: { email: normalizedEmail },
@@ -23,13 +32,23 @@ async function main() {
       name: name.trim(),
       passwordHash,
       role: UserRole.ADMIN,
+      roleId: adminRole.id,
       active: true,
+      status: "ACTIVE",
+      visibility: {
+        create: {
+          mode: "ALL",
+          showUnassigned: false,
+        },
+      },
     },
     update: {
       name: name.trim(),
       passwordHash,
       role: UserRole.ADMIN,
+      roleId: adminRole.id,
       active: true,
+      status: "ACTIVE",
     },
   });
 
