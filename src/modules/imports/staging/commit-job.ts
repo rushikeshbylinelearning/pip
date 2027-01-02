@@ -535,20 +535,18 @@ async function runCommitImportInner(importId: string): Promise<void> {
     const { startEnrichProspectsJob } = await import(
       "@/modules/intelligence/enrich-job"
     );
-    const user = await prisma.user.findUnique({
-      where: { id: impRow.createdById },
-      select: { id: true, email: true, name: true, role: true },
-    });
+    const { loadJobSession } = await import("@/lib/job-session");
+    const user = await loadJobSession(impRow.createdById);
     const withoutEmail = await prisma.prospect.findMany({
       where: { importId, deletedAt: null, emails: { none: {} } },
       select: { id: true },
       take: 50_000,
     });
     if (user && withoutEmail.length) {
-      await startEnrichProspectsJob(
-        { id: user.id, email: user.email, name: user.name, role: user.role },
-        { prospectIds: withoutEmail.map((p) => p.id), total: withoutEmail.length },
-      );
+      await startEnrichProspectsJob(user, {
+        prospectIds: withoutEmail.map((p) => p.id),
+        total: withoutEmail.length,
+      });
     }
   }
 }

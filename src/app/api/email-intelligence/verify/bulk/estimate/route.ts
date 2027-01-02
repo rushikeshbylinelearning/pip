@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { estimateVerifyJob } from "@/modules/intelligence/verify-emails-job";
 import type { ProspectGridFilter } from "@/modules/prospects/grid-types";
 import { NextResponse } from "next/server";
@@ -11,7 +12,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_BULK);
   if (auth.response) return auth.response;
   const json = await request.json();
   const parsed = bodySchema.safeParse(json);

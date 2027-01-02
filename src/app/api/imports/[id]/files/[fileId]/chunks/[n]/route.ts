@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { CHUNK_SIZE_BYTES } from "@/lib/storage";
 import { markChunkReceived } from "@/modules/imports/files";
 import { NextResponse } from "next/server";
@@ -11,7 +12,7 @@ type Params = {
 };
 
 export async function PUT(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const { id, fileId, n } = await params;

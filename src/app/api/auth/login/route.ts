@@ -9,7 +9,6 @@ import {
   recordFailedLogin,
 } from "@/lib/login-rate-limit";
 import { prisma } from "@/lib/db";
-import { beginApiTiming } from "@/lib/perf-timing";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -19,7 +18,6 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  await beginApiTiming();
   const json = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(json);
 
@@ -38,7 +36,7 @@ export async function POST(request: Request) {
 
   const user = await prisma.user.findUnique({ where: { email } });
 
-  if (!user || !user.active) {
+  if (!user || !user.active || user.status !== "ACTIVE") {
     recordFailedLogin(email);
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
@@ -51,14 +49,23 @@ export async function POST(request: Request) {
 
   clearLoginAttempts(email);
 
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { lastLoginAt: new Date() },
+  });
+
   const token = await createSessionToken({
     userId: user.id,
-    role: user.role,
+    sessionVersion: user.sessionVersion,
   });
+
+  const { loadAccess } = await import("@/lib/access");
+  const access = await loadAccess(user.id);
+  const role = access?.isAdmin ? "ADMIN" : "SALES";
 
   const response = NextResponse.json({
     ok: true,
-    user: { id: user.id, email: user.email, name: user.name, role: user.role },
+    user: { id: user.id, email: user.email, name: user.name, role },
   });
   return applySessionCookie(response, token);
 }

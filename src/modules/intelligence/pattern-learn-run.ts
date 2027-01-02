@@ -10,6 +10,11 @@ import {
 import { isFreeEmailDomain } from "@/modules/intelligence/free-domains";
 import { isGenericMailbox } from "@/modules/intelligence/generic-mailboxes";
 import {
+  isLearnableEmail,
+  isSubdomainOf,
+  SUBDOMAIN_EVIDENCE_WEIGHT,
+} from "@/modules/intelligence/learnable-email";
+import {
   aggregatePatternEvidence,
   assignPatternStatuses,
   emptyExclusions,
@@ -18,15 +23,17 @@ import {
 import type {
   PatternAnalysisTrigger,
   PatternEvidenceSource,
+  Prisma,
   ProspectEmailSource,
   ProspectEmailStatus,
 } from "@prisma/client";
 
-type EmailRow = {
+export type EmailRow = {
   id: string;
   email: string;
   source: ProspectEmailSource;
   status: ProspectEmailStatus;
+  provenance?: string | null;
   createdAt: Date;
   verifiedAt: Date | null;
   prospectId: string;
@@ -62,6 +69,7 @@ export type EmailPatternEvidenceRow = PatternEvidenceInput & {
 export function buildEvidenceFromEmails(
   emails: EmailRow[],
   domain: string,
+  options?: { allowSubdomains?: boolean },
 ): {
   evidence: EmailPatternEvidenceRow[];
   perEmail: Map<string, PatternTemplate | null>;
@@ -86,13 +94,21 @@ export function buildEvidenceFromEmails(
       continue;
     }
 
+    if (!negative && !isLearnableEmail(e)) {
+      exclusions.noPattern++;
+      continue;
+    }
+
     if (e.firstName.trim().length < 2 || e.lastName.trim().length < 2) {
       exclusions.shortName++;
       continue;
     }
 
     const dom = extractDomain(e.email);
-    if (!dom || dom !== domain.toLowerCase()) {
+    const parent = domain.toLowerCase();
+    const subdomain =
+      Boolean(options?.allowSubdomains) && Boolean(dom && isSubdomainOf(dom, parent));
+    if (!dom || (dom !== parent && !subdomain)) {
       exclusions.otherDomain++;
       continue;
     }
@@ -124,7 +140,8 @@ export function buildEvidenceFromEmails(
 
     const weight = negative
       ? -2
-      : emailSampleWeight({ source: e.source, status: e.status });
+      : emailSampleWeight({ source: e.source, status: e.status }) *
+        (subdomain ? SUBDOMAIN_EVIDENCE_WEIGHT : 1);
     const at = observedAt(e);
 
     const src = evidenceSourceForEmail(e, negative);
@@ -168,6 +185,7 @@ export async function learnPatternsForOrganizationDomain(
       email: true,
       source: true,
       status: true,
+      provenance: true,
       createdAt: true,
       verifiedAt: true,
       prospectId: true,
@@ -175,13 +193,18 @@ export async function learnPatternsForOrganizationDomain(
     },
   });
 
+  const parent = domain.toLowerCase();
   const rows: EmailRow[] = emails
-    .filter((e) => extractDomain(e.email) === domain.toLowerCase())
+    .filter((e) => {
+      const d = extractDomain(e.email);
+      return d === parent || (d != null && isSubdomainOf(d, parent));
+    })
     .map((e) => ({
       id: e.id,
       email: e.email,
       source: e.source,
       status: e.status,
+      provenance: e.provenance,
       createdAt: e.createdAt,
       verifiedAt: e.verifiedAt,
       prospectId: e.prospectId,
@@ -192,27 +215,47 @@ export async function learnPatternsForOrganizationDomain(
   const { evidence, perEmail, exclusions, considered } = buildEvidenceFromEmails(
     rows,
     domain,
+    { allowSubdomains: true },
   );
 
-  const aggregates = aggregatePatternEvidence(
-    evidence.map(({ pattern, weight, observedAt, isNegative, hadDigits }) => ({
+  const priorRejections = await prisma.patternEvidence.findMany({
+    where: {
+      isNegative: true,
+      prospectEmailId: null,
+      pattern: { organizationDomainId },
+    },
+    select: {
+      prospectId: true,
+      localPart: true,
+      weight: true,
+      observedAt: true,
+      source: true,
+      pattern: { select: { pattern: true } },
+    },
+  });
+
+  const evidenceForAgg = [
+    ...evidence.map(({ pattern, weight, observedAt, isNegative, hadDigits }) => ({
       pattern,
       weight,
       observedAt,
       isNegative,
       hadDigits,
     })),
-  );
+    ...priorRejections.map((r) => ({
+      pattern: r.pattern.pattern,
+      weight: r.weight,
+      observedAt: r.observedAt,
+      isNegative: true,
+      hadDigits: false,
+    })),
+  ];
+
+  const aggregates = aggregatePatternEvidence(evidenceForAgg);
   const statusMap = assignPatternStatuses({
     aggregates,
     domainIsLegacy,
-    evidence: evidence.map(({ pattern, weight, observedAt, isNegative, hadDigits }) => ({
-      pattern,
-      weight,
-      observedAt,
-      isNegative,
-      hadDigits,
-    })),
+    evidence: evidenceForAgg,
   });
 
   const now = new Date();
@@ -256,7 +299,9 @@ export async function learnPatternsForOrganizationDomain(
         pid = created.id;
       }
 
-      await tx.patternEvidence.deleteMany({ where: { patternId: pid } });
+      await tx.patternEvidence.deleteMany({
+        where: { patternId: pid, prospectEmailId: { not: null } },
+      });
     }
 
     for (const agg of aggregates) {
@@ -286,12 +331,59 @@ export async function learnPatternsForOrganizationDomain(
       }
     }
 
-    await tx.emailPattern.deleteMany({
+    const stalePatterns = await tx.emailPattern.findMany({
       where: {
         organizationDomainId,
         pattern: { notIn: [...activePatterns] },
       },
+      select: { id: true },
     });
+    for (const stale of stalePatterns) {
+      const kept = await tx.patternEvidence.count({
+        where: {
+          patternId: stale.id,
+          isNegative: true,
+          prospectEmailId: null,
+        },
+      });
+      if (kept === 0) {
+        await tx.emailPattern.delete({ where: { id: stale.id } });
+      }
+    }
+
+    for (const rejection of priorRejections) {
+      const row = await tx.emailPattern.findUnique({
+        where: {
+          organizationDomainId_pattern: {
+            organizationDomainId,
+            pattern: rejection.pattern.pattern,
+          },
+        },
+      });
+      if (!row) continue;
+      const exists = await tx.patternEvidence.findFirst({
+        where: {
+          patternId: row.id,
+          prospectId: rejection.prospectId,
+          localPart: rejection.localPart,
+          isNegative: true,
+          prospectEmailId: null,
+        },
+      });
+      if (exists) continue;
+      await tx.patternEvidence.create({
+        data: {
+          patternId: row.id,
+          prospectId: rejection.prospectId,
+          prospectEmailId: null,
+          localPart: rejection.localPart,
+          weight: rejection.weight,
+          observedAt: rejection.observedAt,
+          source: rejection.source,
+          isNegative: true,
+        },
+      });
+    }
 
     for (const [emailId, pattern] of perEmail) {
       if (!pattern) continue;
@@ -420,7 +512,7 @@ export async function learnPatternsForOrg(
       finishedAt: new Date(),
       samplesConsidered: totalConsidered,
       samplesExcluded: combinedExclusions,
-      resultSummary: { domains: domainSummaries },
+      resultSummary: { domains: domainSummaries } as Prisma.InputJsonValue,
     },
   });
 }

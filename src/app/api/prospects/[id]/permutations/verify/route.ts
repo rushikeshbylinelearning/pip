@@ -1,6 +1,8 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { isPaidEnrichmentEnabled } from "@/lib/feature-flags";
 import { verifyEmail } from "@/modules/intelligence/verify";
+import { findVisibleProspect } from "@/modules/prospects/service";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -11,9 +13,13 @@ const bodySchema = z.object({
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_VERIFY);
   if (auth.response) return auth.response;
-  await params;
+  const { id } = await params;
+  const visible = await findVisibleProspect(auth.session, id);
+  if (!visible) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   if (await isPaidEnrichmentEnabled()) {
     return NextResponse.json(
       { error: "Use paid verification from prospect email row" },

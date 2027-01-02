@@ -402,13 +402,16 @@ export async function summarizePatternLandscape(): Promise<GlobalPatternSummary>
   };
 }
 
-export async function listOrganizationsWithPatternStats(input: {
-  q?: string;
-  skip?: number;
-  take?: number;
-  catchAll?: boolean;
-  importId?: string;
-}) {
+export async function listOrganizationsWithPatternStats(
+  input: {
+    q?: string;
+    skip?: number;
+    take?: number;
+    catchAll?: boolean;
+    importId?: string;
+  },
+  session?: import("@/lib/auth").SessionUser,
+) {
   const take = input.take ?? 50;
   const skip = input.skip ?? 0;
   const q = input.q?.trim();
@@ -450,9 +453,35 @@ export async function listOrganizationsWithPatternStats(input: {
       ],
     });
   }
+  if (session) {
+    const access =
+      session.access ??
+      (await (await import("@/lib/access")).loadAccess(session.id));
+    if (
+      access &&
+      !access.isAdmin &&
+      access.visibility.mode === "CUSTOM"
+    ) {
+      if (access.visibility.organizationIds.length) {
+        andClauses.push({ id: { in: access.visibility.organizationIds } });
+      } else if (
+        !access.visibility.campaignIds.length &&
+        !access.visibility.countries.length
+      ) {
+        andClauses.push({ id: "00000000-0000-0000-0000-000000000000" });
+      } else if (access.visibility.countries.length) {
+        andClauses.push({ country: { in: access.visibility.countries } });
+      }
+    }
+  }
   if (andClauses.length) {
     where.AND = andClauses;
   }
+
+  const visibility = session
+    ? await (await import("@/modules/prospects/service")).prospectVisibilityWhere(session)
+    : {};
+  const visibleProspectWhere = { deletedAt: null, ...visibility };
 
   const [total, rows] = await prisma.$transaction([
     prisma.organization.count({ where }),
@@ -467,7 +496,12 @@ export async function listOrganizationsWithPatternStats(input: {
         domain: true,
         type: true,
         parent: { select: { id: true, name: true } },
-        _count: { select: { prospects: true, orgDomains: true } },
+        _count: {
+          select: {
+            prospects: { where: visibleProspectWhere },
+            orgDomains: true,
+          },
+        },
         orgDomains: {
           select: {
             domain: true,
@@ -497,7 +531,15 @@ export async function listOrganizationsWithPatternStats(input: {
         FROM "ProspectEmail" pe
         INNER JOIN "Prospect" p ON p.id = pe."prospectId"
         WHERE p."organizationId" IN (${Prisma.join(orgIds.map((id) => Prisma.sql`${id}::uuid`))})
+          AND p."deletedAt" IS NULL
           AND pe.status NOT IN ('INVALID'::"ProspectEmailStatus", 'BOUNCED'::"ProspectEmailStatus")
+          ${
+            session
+              ? await (
+                  await import("@/modules/prospects/visibility")
+                ).prospectVisibilitySql(session)
+              : Prisma.sql``
+          }
         GROUP BY p."organizationId"
       `;
   const emailsKnownByOrg = new Map(

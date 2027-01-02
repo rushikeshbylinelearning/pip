@@ -14,22 +14,12 @@ const BATCH_SIZE = 1000;
 export type GenerateCandidatesJobPayload = {
   backgroundJobId: string;
   userId: string;
-  role: SessionUser["role"];
   filter?: ProspectGridFilter & {
     sortModel?: ProspectGridFilter["sortModel"];
     filterModel?: Record<string, unknown>;
   };
   prospectIds?: string[];
 };
-
-function sessionFromPayload(payload: GenerateCandidatesJobPayload): SessionUser {
-  return {
-    id: payload.userId,
-    email: "",
-    name: "",
-    role: payload.role,
-  };
-}
 
 export async function startGenerateCandidatesJob(
   session: SessionUser,
@@ -46,7 +36,6 @@ export async function startGenerateCandidatesJob(
       total: input.total,
       payload: {
         userId: session.id,
-        role: session.role,
         filter: input.filter ?? null,
         prospectIds: input.prospectIds ?? null,
         afterId: null,
@@ -90,11 +79,20 @@ export async function runGenerateCandidatesJob(payload: {
     });
   }
 
-  const session = sessionFromPayload({
-    backgroundJobId: job.id,
-    userId: data.userId,
-    role: data.role,
-  });
+  const { requireJobAccess, ACCESS_REMOVED_MESSAGE } = await import("@/lib/job-session");
+  const { PERMISSIONS } = await import("@/lib/permissions");
+  const access = await requireJobAccess(data.userId, PERMISSIONS.EMAILS_FIND);
+  if (!access.ok) {
+    await prisma.backgroundJob.update({
+      where: { id: job.id },
+      data: {
+        status: "FAILED",
+        payload: { ...data, stoppedReason: ACCESS_REMOVED_MESSAGE },
+      },
+    });
+    return;
+  }
+  const session = access.session;
 
   const filter = data.filter ?? undefined;
   const prospectIds = data.prospectIds?.length ? data.prospectIds : undefined;
@@ -116,6 +114,17 @@ export async function runGenerateCandidatesJob(payload: {
     let processed = 0;
     let errors = 0;
     for (let i = 0; i < filteredIds.length; i += BATCH_SIZE) {
+      const again = await requireJobAccess(data.userId, PERMISSIONS.EMAILS_FIND);
+      if (!again.ok) {
+        await prisma.backgroundJob.update({
+          where: { id: job.id },
+          data: {
+            status: "FAILED",
+            payload: { ...data, stoppedReason: ACCESS_REMOVED_MESSAGE },
+          },
+        });
+        return;
+      }
       const chunk = filteredIds.slice(i, i + BATCH_SIZE);
       const rows = await listProspectsEligibleForEmailGen(session, filter ?? {}, {
         limit: BATCH_SIZE,
@@ -142,6 +151,17 @@ export async function runGenerateCandidatesJob(payload: {
   }
 
   for (;;) {
+    const again = await requireJobAccess(data.userId, PERMISSIONS.EMAILS_FIND);
+    if (!again.ok) {
+      await prisma.backgroundJob.update({
+        where: { id: job.id },
+        data: {
+          status: "FAILED",
+          payload: { ...data, stoppedReason: ACCESS_REMOVED_MESSAGE },
+        },
+      });
+      return;
+    }
     const batch = await listProspectsEligibleForEmailGen(
       session,
       filter ?? {},

@@ -1,7 +1,14 @@
+import type { SessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { isLowEvidence } from "@/modules/intelligence/patterns";
+import { prospectVisibilityWhere } from "@/modules/prospects/service";
 
-export async function getOrganizationPatternDetail(organizationId: string) {
+export async function getOrganizationPatternDetail(
+  organizationId: string,
+  session?: SessionUser,
+) {
+  const visibility = session ? await prospectVisibilityWhere(session) : {};
+  const visibleProspectWhere = { deletedAt: null, ...visibility };
   const org = await prisma.organization.findUnique({
     where: { id: organizationId },
     select: {
@@ -37,7 +44,7 @@ export async function getOrganizationPatternDetail(organizationId: string) {
           id: true,
           name: true,
           domain: true,
-          _count: { select: { prospects: true } },
+          _count: { select: { prospects: { where: visibleProspectWhere } } },
           emailPatterns: {
             where: { status: "ACTIVE" },
             orderBy: { confidence: "desc" },
@@ -49,6 +56,7 @@ export async function getOrganizationPatternDetail(organizationId: string) {
         orderBy: [{ domain: "asc" }, { confidence: "desc" }],
         include: {
           evidence: {
+            where: { prospect: visibleProspectWhere },
             take: 8,
             orderBy: { observedAt: "desc" },
             include: {
@@ -63,7 +71,7 @@ export async function getOrganizationPatternDetail(organizationId: string) {
         orderBy: { startedAt: "desc" },
         take: 10,
       },
-      _count: { select: { prospects: true } },
+      _count: { select: { prospects: { where: visibleProspectWhere } } },
     },
   });
   if (!org) return null;
@@ -71,7 +79,7 @@ export async function getOrganizationPatternDetail(organizationId: string) {
   const emailStats = await prisma.prospectEmail.groupBy({
     by: ["status"],
     where: {
-      prospect: { organizationId, deletedAt: null },
+      prospect: { organizationId, ...visibleProspectWhere },
     },
     _count: { _all: true },
   });
@@ -85,7 +93,7 @@ export async function getOrganizationPatternDetail(organizationId: string) {
   const prospectsWithoutEmail = await prisma.prospect.count({
     where: {
       organizationId,
-      deletedAt: null,
+      ...visibleProspectWhere,
       emails: { none: {} },
     },
   });

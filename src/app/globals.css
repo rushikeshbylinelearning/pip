@@ -1,4 +1,5 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "../**/*.{ts,tsx,mdx}";
 
 .ag-cell.pip-cell-pending {
   box-shadow: inset 0 0 0 1px hsl(43 96% 56% / 0.6);

@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   getAiSettings,
   saveAiSettings,
@@ -10,7 +11,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 export async function GET() {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.AI_SETTINGS_MANAGE);
   if (auth.response) return auth.response;
   const settings = await getAiSettings();
   const budget = await getAiBudgetSnapshot(settings);
@@ -32,7 +33,7 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(request: Request) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.AI_SETTINGS_MANAGE);
   if (auth.response) return auth.response;
   const json = await request.json();
   const parsed = patchSchema.safeParse(json);

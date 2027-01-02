@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   removeImportFile,
   syncReceivedChunksFromDisk,
@@ -10,7 +11,7 @@ import { NextResponse } from "next/server";
 type Params = { params: Promise<{ id: string; fileId: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_VIEW);
   if (auth.response) return auth.response;
 
   const { id, fileId } = await params;
@@ -27,7 +28,7 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 export async function DELETE(_request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const { id, fileId } = await params;

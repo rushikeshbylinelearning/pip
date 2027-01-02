@@ -1,29 +1,15 @@
 import { prisma } from "@/lib/db";
 import type { SessionUser } from "@/lib/auth";
-import { getProspectVisibility } from "@/modules/settings/service";
 import type { Prisma, ProspectStatus } from "@prisma/client";
 import type { ListProspectsInput } from "./types";
 import { activeProspectWhere } from "./active-prospect";
+import { prospectVisibilityWhere } from "./visibility";
 
 const MAX_PAGE_SIZE = 500;
 
 export { queryProspectGrid, explainProspectSearch } from "./grid-query";
 export type { ProspectGridQueryInput, ProspectGridResult } from "./grid-types";
-
-export async function prospectVisibilityWhere(
-  session: SessionUser,
-): Promise<Prisma.ProspectWhereInput> {
-  if (session.role === "ADMIN") {
-    return {};
-  }
-
-  const visibility = await getProspectVisibility();
-  if (visibility === "ASSIGNED_ONLY") {
-    return { assignedToId: session.id };
-  }
-
-  return {};
-}
+export { prospectVisibilityWhere } from "./visibility";
 
 export async function listProspects(
   session: SessionUser,
@@ -59,6 +45,38 @@ export async function getProspectById(session: SessionUser, id: string) {
     where: { id, ...activeProspectWhere, ...visibilityWhere },
     include: { emails: true, organization: true },
   });
+}
+
+export async function findVisibleProspect(
+  session: SessionUser,
+  id: string,
+): Promise<{ id: string; organizationId: string | null } | null> {
+  const visibilityWhere = await prospectVisibilityWhere(session);
+  return prisma.prospect.findFirst({
+    where: { id, ...activeProspectWhere, ...visibilityWhere },
+    select: { id: true, organizationId: true },
+  });
+}
+
+export async function filterVisibleProspectIds(
+  session: SessionUser,
+  ids: string[],
+): Promise<string[]> {
+  if (!ids.length) return [];
+  const visibilityWhere = await prospectVisibilityWhere(session);
+  const rows = await prisma.prospect.findMany({
+    where: { id: { in: ids }, ...activeProspectWhere, ...visibilityWhere },
+    select: { id: true },
+  });
+  const allowed = new Set(rows.map((r) => r.id));
+  return ids.filter((id) => allowed.has(id));
+}
+
+export async function prospectIsVisible(
+  session: SessionUser,
+  prospectId: string,
+): Promise<boolean> {
+  return (await findVisibleProspect(session, prospectId)) != null;
 }
 
 export async function updateProspectStatus(

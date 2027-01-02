@@ -1,11 +1,12 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { labelToCustomKey } from "@/modules/prospects/import-transforms";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 export async function GET() {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.CUSTOM_FIELDS_MANAGE);
   if (auth.response) return auth.response;
   const fields = await prisma.customFieldDef.findMany({
     orderBy: { label: "asc" },
@@ -21,7 +22,7 @@ const createSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.CUSTOM_FIELDS_MANAGE);
   if (auth.response) return auth.response;
   const json = await request.json().catch(() => null);
   const parsed = createSchema.safeParse(json);

@@ -1,5 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { getOrganizationPatternDetail } from "@/modules/organizations/pattern-detail";
 import { NextResponse } from "next/server";
@@ -8,11 +8,11 @@ import { z } from "zod";
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.ORGANIZATIONS_VIEW);
   if (auth.response) return auth.response;
 
   const { id } = await params;
-  const detail = await getOrganizationPatternDetail(id);
+  const detail = await getOrganizationPatternDetail(id, auth.session);
   if (!detail) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
@@ -41,7 +41,7 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.ORGANIZATIONS_EDIT);
   if (auth.response) return auth.response;
   const { id } = await params;
   const body = patchSchema.safeParse(await request.json());

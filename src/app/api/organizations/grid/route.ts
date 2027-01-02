@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { listOrganizationsWithPatternStats } from "@/modules/intelligence/patterns";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -12,7 +13,7 @@ const querySchema = z.object({
 });
 
 export async function GET(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.ORGANIZATIONS_VIEW);
   if (auth.response) return auth.response;
 
   const params = Object.fromEntries(new URL(request.url).searchParams);
@@ -21,9 +22,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid query" }, { status: 400 });
   }
 
-  const result = await listOrganizationsWithPatternStats({
-    ...parsed.data,
-    catchAll: parsed.data.catchAll === "true",
-  });
+  const result = await listOrganizationsWithPatternStats(
+    {
+      ...parsed.data,
+      catchAll: parsed.data.catchAll === "true",
+    },
+    auth.session,
+  );
   return NextResponse.json(result);
 }

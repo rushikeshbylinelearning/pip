@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   applyBounceImport,
   parseBounceCsv,
@@ -6,7 +7,7 @@ import {
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const contentType = request.headers.get("content-type") ?? "";

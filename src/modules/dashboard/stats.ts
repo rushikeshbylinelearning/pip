@@ -44,7 +44,7 @@ export type DashboardStats = {
   }[];
 };
 
-let cache: { at: number; data: DashboardStats } | null = null;
+const cache = new Map<string, { at: number; data: DashboardStats }>();
 const TTL_MS = 60_000;
 
 async function estimateTableRows(table: string): Promise<number> {
@@ -57,14 +57,25 @@ async function estimateTableRows(table: string): Promise<number> {
   return Math.max(0, Math.round(rows[0]?.estimate ?? 0));
 }
 
-export async function getDashboardStats(): Promise<DashboardStats> {
-  if (cache && Date.now() - cache.at < TTL_MS) {
-    return cache.data;
+export async function getDashboardStats(
+  session?: import("@/lib/auth").SessionUser,
+): Promise<DashboardStats> {
+  const cacheKey = session?.id ?? "anon";
+  const cached = cache.get(cacheKey);
+  if (cached && Date.now() - cached.at < TTL_MS) {
+    return cached.data;
   }
+
+  const visibility = session
+    ? await (
+        await import("@/modules/prospects/visibility")
+      ).prospectVisibilityWhere(session)
+    : {};
 
   const prospectEst = await estimateTableRows("Prospect");
   const orgEst = await estimateTableRows("Organization");
-  const useExactProspects = prospectEst < 500_000;
+  const restricted = Object.keys(visibility).length > 0;
+  const useExactProspects = restricted || prospectEst < 500_000;
   const useExactOrgs = orgEst < 100_000;
 
   const [
@@ -81,23 +92,19 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     orgPatternStatus,
   ] = await Promise.all([
     useExactProspects
-      ? prisma.prospect.count({ where: { deletedAt: null } })
+      ? prisma.prospect.count({ where: { deletedAt: null, ...visibility } })
       : Promise.resolve(prospectEst),
     useExactOrgs
       ? prisma.organization.count()
       : Promise.resolve(orgEst),
     prisma.prospectEmail.groupBy({
       by: ["status"],
+      where: { prospect: { deletedAt: null, ...visibility } },
       _count: { _all: true },
     }),
-    prisma.$queryRaw<{ count: bigint }[]>`
-      SELECT COUNT(*)::bigint AS count
-      FROM "Prospect" p
-      WHERE p."deletedAt" IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM "ProspectEmail" pe WHERE pe."prospectId" = p.id
-        )
-    `.then((r) => Number(r[0]?.count ?? 0)),
+    prisma.prospect.count({
+      where: { deletedAt: null, ...visibility, emails: { none: {} } },
+    }),
     summarizePatternLandscape(),
     prisma.$queryRaw<{ userId: string; userName: string; count: bigint }[]>`
       SELECT a."userId", u.name AS "userName", COUNT(*)::bigint AS count
@@ -158,7 +165,13 @@ export async function getDashboardStats(): Promise<DashboardStats> {
         errors: true,
       },
     }),
-    prisma.duplicateCandidate.count({ where: { status: "OPEN" } }),
+    prisma.duplicateCandidate.count({
+      where: {
+        status: "OPEN",
+        prospectA: { deletedAt: null, ...visibility },
+        prospectB: { deletedAt: null, ...visibility },
+      },
+    }),
     summarizeOrgsByPatternStatus(),
   ]);
 
@@ -247,10 +260,10 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     runningJobs,
   };
 
-  cache = { at: Date.now(), data };
+  cache.set(cacheKey, { at: Date.now(), data });
   return data;
 }
 
 export function clearDashboardStatsCache(): void {
-  cache = null;
+  cache.clear();
 }

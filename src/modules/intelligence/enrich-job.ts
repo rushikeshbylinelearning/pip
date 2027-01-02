@@ -24,7 +24,6 @@ export async function startEnrichProspectsJob(
       total: input.total,
       payload: {
         userId: session.id,
-        role: session.role,
         prospectIds: input.prospectIds ?? null,
         filter: input.filter ?? null,
         foundFree: 0,
@@ -49,7 +48,6 @@ export async function runEnrichProspectsJob(payload: {
   if (!job) return;
   const data = job.payload as {
     userId: string;
-    role: SessionUser["role"];
     prospectIds?: string[] | null;
     filter?: ProspectGridFilter | null;
     foundFree?: number;
@@ -70,12 +68,20 @@ export async function runEnrichProspectsJob(payload: {
     data: { status: "RUNNING" },
   });
 
-  const session: SessionUser = {
-    id: data.userId,
-    email: "",
-    name: "",
-    role: data.role,
-  };
+  const { requireJobAccess, ACCESS_REMOVED_MESSAGE } = await import("@/lib/job-session");
+  const { PERMISSIONS } = await import("@/lib/permissions");
+  const access = await requireJobAccess(data.userId, PERMISSIONS.EMAILS_ENRICH);
+  if (!access.ok) {
+    await prisma.backgroundJob.update({
+      where: { id: job.id },
+      data: {
+        status: "FAILED",
+        payload: { ...data, stoppedReason: ACCESS_REMOVED_MESSAGE },
+      },
+    });
+    return;
+  }
+  const session = access.session;
 
   let ids = data.prospectIds?.filter(Boolean) ?? [];
   if (!ids.length && data.filter) {
@@ -92,6 +98,19 @@ export async function runEnrichProspectsJob(payload: {
   const start = data.afterIndex ?? 0;
 
   for (let i = start; i < ids.length; i++) {
+    if (i === start || i % 10 === 0) {
+      const again = await requireJobAccess(data.userId, PERMISSIONS.EMAILS_ENRICH);
+      if (!again.ok) {
+        await prisma.backgroundJob.update({
+          where: { id: job.id },
+          data: {
+            status: "FAILED",
+            payload: { ...data, stoppedReason: ACCESS_REMOVED_MESSAGE, afterIndex: i },
+          },
+        });
+        return;
+      }
+    }
     const id = ids[i]!;
     if (!paid) {
       const saved = await saveTopPermutationCandidate(id);

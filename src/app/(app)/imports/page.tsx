@@ -1,7 +1,8 @@
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { pageTitle } from "@/lib/page-titles";
 import type { Metadata } from "next";
 
@@ -13,7 +14,7 @@ import { ExportHistorySection } from "@/components/imports/export-history-sectio
 import { BounceImportCard } from "@/components/imports/bounce-import-card";
 
 export default async function ImportsPage() {
-  await requireAdmin();
+  await requirePermission(PERMISSIONS.IMPORTS_VIEW);
   const imports = await listImports();
 
   return (

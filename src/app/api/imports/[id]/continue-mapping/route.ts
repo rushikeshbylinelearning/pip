@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { requireWorkerOnline } from "@/lib/worker-guard";
 import { getImportById, startMappingPhase } from "@/modules/imports/service";
 import { serializeImport } from "@/modules/imports/serialize";
@@ -7,7 +8,7 @@ import { NextResponse } from "next/server";
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(_request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const worker = await requireWorkerOnline();

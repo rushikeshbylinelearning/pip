@@ -7,6 +7,7 @@ export type FilterLookups = {
   customFields?: { key: string; label: string }[];
   canExport?: boolean;
   isAdmin?: boolean;
+  permissions?: string[];
 };
 
 export type GridFiltersState = {

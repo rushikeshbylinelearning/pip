@@ -1,7 +1,10 @@
 "use client";
 
 import { CandidateTable } from "@/components/email-intelligence/email-intelligence-panel";
-import { ProspectPermutationsDialog } from "@/components/prospects/prospect-permutations-dialog";
+import {
+  ProspectEmailCombinationsPanel,
+  type CombinationMode,
+} from "@/components/prospects/prospect-permutations-dialog";
 import { Avatar } from "@/components/avatar";
 import { ResizableProspectSheet } from "@/components/prospects/resizable-prospect-sheet";
 import type { ProspectRow } from "@/components/prospects/prospects-types";
@@ -645,6 +648,8 @@ function EditFieldWrapper({
   );
 }
 
+const VERIFIED_STATUSES = new Set(["VALID", "CONFIRMED"]);
+
 function EmailsTab({
   prospectId,
   row,
@@ -653,9 +658,9 @@ function EmailsTab({
   row: ProspectRow | null;
 }) {
   const [emails, setEmails] = useState<EmailRow[]>([]);
-  const [candidates, setCandidates] = useState<EmailCandidate[]>([]);
-  const [finding, setFinding] = useState(false);
-  const [permOpen, setPermOpen] = useState(false);
+  const [emailsLoaded, setEmailsLoaded] = useState(false);
+  const [comboMode, setComboMode] = useState<CombinationMode | null>(null);
+  const [findNote, setFindNote] = useState<string | null>(null);
   const [openHistory, setOpenHistory] = useState<string | null>(null);
   const [storedCandidates, setStoredCandidates] = useState<EmailCandidate[]>([]);
   const paidEnrichment = usePaidEnrichment();
@@ -663,7 +668,10 @@ function EmailsTab({
   const reload = useCallback(() => {
     void fetch(`/api/prospects/${prospectId}/emails`)
       .then((r) => r.json())
-      .then((d: { emails: EmailRow[] }) => setEmails(d.emails ?? []));
+      .then((d: { emails: EmailRow[] }) => {
+        setEmails(d.emails ?? []);
+        setEmailsLoaded(true);
+      });
     void fetch(`/api/prospects/${prospectId}/candidates`)
       .then((r) => r.json())
       .then((d: { candidates: EmailCandidate[] }) => setStoredCandidates(d.candidates ?? []));
@@ -673,39 +681,22 @@ function EmailsTab({
     reload();
   }, [reload]);
 
-  async function findEmail() {
-    if (!row) return;
-    setFinding(true);
-    let domain: string | null = null;
-    const organizationId = row.organizationId ?? undefined;
-    if (row.organizationId) {
-      const orgRes = await fetch(`/api/organizations/${row.organizationId}`);
-      if (orgRes.ok) {
-        const orgData = (await orgRes.json()) as {
-          organization: { domain: string | null };
-        };
-        domain = orgData.organization?.domain ?? null;
-      }
-    }
-    if (!domain) {
-      setFinding(false);
+  const mailVerified =
+    emails.length > 0 && emails.every((e) => VERIFIED_STATUSES.has(e.status));
+
+  function openEnrich() {
+    setFindNote(null);
+    setComboMode("enrich");
+  }
+
+  function openFindEmail() {
+    if (mailVerified) {
+      setComboMode(null);
+      setFindNote("This address is already verified.");
       return;
     }
-    const res = await fetch("/api/email-intelligence/candidates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        first: row.firstName,
-        last: row.lastName,
-        domain,
-        organizationId,
-        prospectId,
-      }),
-    });
-    setFinding(false);
-    if (!res.ok) return;
-    const data = (await res.json()) as { candidates: EmailCandidate[] };
-    setCandidates(data.candidates);
+    setFindNote(null);
+    setComboMode("all");
   }
 
   async function saveCandidate(c: EmailCandidate) {
@@ -727,58 +718,69 @@ function EmailsTab({
         }),
       });
     }
-    setCandidates([]);
     reload();
   }
-
 
   const proposed = storedCandidates.filter((c) => c.status === "PROPOSED" || c.status === "SELECTED");
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={finding || !row}
-          onClick={() => void findEmail()}
-        >
-          {finding ? "Finding…" : "Find email"}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={!row}
-          onClick={() => setPermOpen(true)}
-        >
-          Enrich
-        </Button>
+    <div className="space-y-4">
+      <div className="rounded-xl border border-border bg-muted/30 p-3">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant={comboMode === "all" ? "default" : "outline"}
+            size="sm"
+            disabled={!row}
+            onClick={openFindEmail}
+          >
+            Find email
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={comboMode === "enrich" ? "default" : "secondary"}
+            disabled={!row}
+            onClick={openEnrich}
+          >
+            Enrich
+          </Button>
+        </div>
+        <p className="mt-2 text-caption text-muted-foreground">
+          Enrich shows likely addresses from this organization and this person. Find email lists every combination when the saved address is not verified.
+        </p>
+        {findNote ? <p className="mt-2 text-caption text-foreground">{findNote}</p> : null}
       </div>
-      <ProspectPermutationsDialog
-        prospectId={prospectId}
-        open={permOpen}
-        onOpenChange={setPermOpen}
-        onSaved={reload}
-      />
-      {candidates.length ? (
-        <CandidateTable
-          compact
-          candidates={candidates}
-          onSave={(c) => void saveCandidate(c)}
+
+      {comboMode ? (
+        <ProspectEmailCombinationsPanel
+          prospectId={prospectId}
+          mode={comboMode}
+          organizationName={row?.organizationName}
+          onSaved={reload}
         />
       ) : null}
+
       {proposed.length ? (
         <div className="space-y-2">
-          <p className="text-caption font-medium text-muted-foreground">Candidates</p>
+          <p className="text-caption font-medium text-muted-foreground">Saved candidates</p>
           <CandidateTable compact candidates={proposed} onSave={(c) => void saveCandidate(c)} />
         </div>
       ) : null}
+
       <div className="space-y-3">
+        <p className="text-caption font-medium text-muted-foreground">
+          Saved addresses{emails.length ? ` · ${emails.length}` : ""}
+        </p>
+        {emailsLoaded && emails.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border px-3 py-4 text-caption text-muted-foreground">
+            No email saved yet. Use Enrich or Find email to see combinations for this organization.
+          </p>
+        ) : null}
         {emails.map((e) => (
           <div
             key={e.id}
-            className="rounded-lg border border-border p-3"
+            className="rounded-xl border border-border bg-background p-3 shadow-sm"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">

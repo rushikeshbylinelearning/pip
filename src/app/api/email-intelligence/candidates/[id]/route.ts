@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   promoteCandidate,
   rejectCandidate,
@@ -15,7 +16,7 @@ const bodySchema = z.object({
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_FIND);
   if (auth.response) return auth.response;
   const { id } = await params;
   const json = await request.json();
@@ -24,19 +25,31 @@ export async function POST(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
   if (parsed.data.action === "reject") {
-    const r = await rejectCandidate(id);
-    if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+    const r = await rejectCandidate(id, auth.session);
+    if (!r.ok) {
+      const status = r.error === "NOT_FOUND" ? 404 : 400;
+      return NextResponse.json({ error: r.error }, { status });
+    }
     return NextResponse.json({ ok: true });
   }
   if (parsed.data.action === "select") {
-    const s = await selectCandidate(id);
-    if (!s.ok) return NextResponse.json({ error: s.error }, { status: 400 });
-    const r = await promoteCandidate(id);
-    if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+    const s = await selectCandidate(id, auth.session);
+    if (!s.ok) {
+      const status = s.error === "NOT_FOUND" ? 404 : 400;
+      return NextResponse.json({ error: s.error }, { status });
+    }
+    const r = await promoteCandidate(id, undefined, auth.session);
+    if (!r.ok) {
+      const status = r.error === "NOT_FOUND" ? 404 : 400;
+      return NextResponse.json({ error: r.error }, { status });
+    }
     return NextResponse.json({ ok: true, emailId: r.emailId });
   }
-  const r = await promoteCandidate(id);
-  if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+  const r = await promoteCandidate(id, undefined, auth.session);
+  if (!r.ok) {
+    const status = r.error === "NOT_FOUND" ? 404 : 400;
+    return NextResponse.json({ error: r.error }, { status });
+  }
   if (parsed.data.action === "verify") {
     const v = await runVerifyOnProspectEmail(auth.session, r.emailId, {
       trigger: "user",

@@ -765,7 +765,7 @@ function BulkEnrichCard({
     total: number;
     processed: number;
     errors: number;
-    payload?: {
+    result?: {
       foundFree?: number;
       foundProvider?: number;
       notFound?: number;
@@ -875,15 +875,15 @@ function BulkEnrichCard({
               total={job.total}
               status={job.status}
             />
-            {job.status === "COMPLETED" && job.payload ? (
+            {job.status === "COMPLETED" && job.result ? (
               <p className="text-caption text-muted-foreground">
-                Saved top guess {formatNumber(job.payload.foundFree ?? 0)} · not found{" "}
-                {formatNumber(job.payload.notFound ?? 0)}
+                Saved top guess {formatNumber(job.result.foundFree ?? 0)} · not found{" "}
+                {formatNumber(job.result.notFound ?? 0)}
                 {paidEnrichment ? (
                   <>
                     {" "}
-                    · by provider {formatNumber(job.payload.foundProvider ?? 0)} · credits used{" "}
-                    {formatNumber(job.payload.creditsUsed ?? 0)}
+                    · by provider {formatNumber(job.result.foundProvider ?? 0)} · credits used{" "}
+                    {formatNumber(job.result.creditsUsed ?? 0)}
                   </>
                 ) : null}
               </p>
@@ -1117,7 +1117,7 @@ function VerificationTab() {
       processed: number;
       errors: number;
       createdAt: string;
-      payload: { creditsSpent?: number; stoppedReason?: string } | null;
+      result: { creditsSpent?: number; stoppedReason?: string } | null;
     }>;
   } | null>(null);
 
@@ -1181,7 +1181,7 @@ function VerificationTab() {
                 <li key={j.id} className="flex flex-wrap justify-between gap-2 border-b border-border pb-2 last:border-0">
                   <span>
                     {j.status} · {formatNumber(j.processed)}/{formatNumber(j.total)}
-                    {j.payload?.stoppedReason === "BUDGET_EXCEEDED" ? " · stopped at budget" : ""}
+                    {j.result?.stoppedReason === "BUDGET_EXCEEDED" ? " · stopped at budget" : ""}
                   </span>
                   <span className="text-caption text-muted-foreground">{j.createdAt.slice(0, 16)}</span>
                 </li>

@@ -1,11 +1,16 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withAuth } from "@/lib/with-permission";
 import { prisma } from "@/lib/db";
+import {
+  canViewJob,
+  resolveJobOwnerId,
+  serializeJobForClient,
+} from "@/lib/job-access";
 import { NextResponse } from "next/server";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withAuth();
   if (auth.response) return auth.response;
 
   const { id } = await params;
@@ -14,17 +19,10 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  return NextResponse.json({
-    job: {
-      id: job.id,
-      type: job.type,
-      status: job.status,
-      total: job.total,
-      processed: job.processed,
-      errors: job.errors,
-      payload: job.payload,
-      createdAt: job.createdAt.toISOString(),
-      updatedAt: job.updatedAt.toISOString(),
-    },
-  });
+  const ownerId = await resolveJobOwnerId(job);
+  if (!canViewJob(auth.session, ownerId)) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  return NextResponse.json({ job: serializeJobForClient(job) });
 }

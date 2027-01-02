@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   getEnrichmentSettings,
   saveEnrichmentSettings,
@@ -10,7 +11,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 export async function GET() {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.SETTINGS_MANAGE);
   if (auth.response) return auth.response;
   const settings = await getEnrichmentSettings();
   const budget = await getEnrichmentBudgetSnapshot(settings, auth.session.id);
@@ -56,7 +57,7 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(request: Request) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.SETTINGS_MANAGE);
   if (auth.response) return auth.response;
   const json = await request.json();
   const parsed = patchSchema.safeParse(json);

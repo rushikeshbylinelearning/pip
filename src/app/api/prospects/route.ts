@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { queryProspectGrid } from "@/modules/prospects/service";
 import {
   ProspectEmailStatus,
@@ -42,7 +43,7 @@ function parseJsonParam<T>(raw: string | null, fallback: T): T {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_VIEW);
   if (auth.response) return auth.response;
   const session = auth.session;
 
@@ -118,4 +119,44 @@ export async function GET(request: Request) {
   });
 
   return NextResponse.json(result);
+}
+
+const createSchema = z.object({
+  firstName: z.string().min(1).max(200),
+  lastName: z.string().min(1).max(200),
+  title: z.string().max(500).nullable().optional(),
+  organizationId: z.string().uuid().nullable().optional(),
+  newOrganizationName: z.string().min(1).max(300).nullable().optional(),
+  email: z.string().email().nullable().optional(),
+  linkedinUrl: z.string().max(500).nullable().optional(),
+  confirmDuplicate: z.boolean().optional(),
+});
+
+export async function POST(request: Request) {
+  const { withPermission } = await import("@/lib/with-permission");
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_CREATE);
+  if (auth.response) return auth.response;
+
+  const json = await request.json().catch(() => null);
+  const parsed = createSchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid body", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+
+  const { findCreateDuplicates, createProspect } = await import(
+    "@/modules/prospects/create-prospect"
+  );
+  const duplicates = await findCreateDuplicates(auth.session, parsed.data);
+  if (duplicates.length && !parsed.data.confirmDuplicate) {
+    return NextResponse.json(
+      { error: "Possible duplicate", duplicates },
+      { status: 409 },
+    );
+  }
+
+  const prospect = await createProspect(auth.session, parsed.data);
+  return NextResponse.json({ prospect }, { status: 201 });
 }

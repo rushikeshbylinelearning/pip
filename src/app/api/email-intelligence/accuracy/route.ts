@@ -1,10 +1,11 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { hitRate } from "@/modules/intelligence/evaluate-engine";
 import { NextResponse } from "next/server";
 
 export async function GET() {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_EVALUATE);
   if (auth.response) return auth.response;
   const runs = await prisma.engineEvaluationRun.findMany({
     orderBy: { startedAt: "desc" },

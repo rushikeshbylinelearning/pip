@@ -55,7 +55,11 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [prospects, setProspects] = useState<ProspectHit[]>([]);
   const [orgs, setOrgs] = useState<OrgHit[]>([]);
-  const isAdmin = user.role === "ADMIN";
+  const permissions = user.permissions ?? [];
+  const isAdmin = Boolean(user.isAdmin);
+  const canImports = isAdmin || permissions.includes("imports.view");
+  const canUsers = isAdmin || permissions.includes("users.manage");
+  const canSettings = isAdmin || permissions.includes("settings.manage");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -160,20 +164,26 @@ export function CommandPalette({
             </CommandItem>
           ))}
         </CommandGroup>
-        {isAdmin ? (
+        {canImports || canUsers || canSettings ? (
           <CommandGroup heading="Data & Admin">
-            <CommandItem onSelect={() => go("/imports")}>
-              <Upload className="size-4 text-muted-foreground" />
-              Imports
-            </CommandItem>
-            <CommandItem onSelect={() => go("/admin/users")}>
-              <UserCircle2 className="size-4 text-muted-foreground" />
-              Users
-            </CommandItem>
-            <CommandItem onSelect={() => go("/admin/settings")}>
-              <Settings className="size-4 text-muted-foreground" />
-              Settings
-            </CommandItem>
+            {canImports ? (
+              <CommandItem onSelect={() => go("/imports")}>
+                <Upload className="size-4 text-muted-foreground" />
+                Imports
+              </CommandItem>
+            ) : null}
+            {canUsers ? (
+              <CommandItem onSelect={() => go("/admin/users")}>
+                <UserCircle2 className="size-4 text-muted-foreground" />
+                Users & access
+              </CommandItem>
+            ) : null}
+            {canSettings ? (
+              <CommandItem onSelect={() => go("/admin/settings")}>
+                <Settings className="size-4 text-muted-foreground" />
+                Settings
+              </CommandItem>
+            ) : null}
           </CommandGroup>
         ) : null}
       </CommandList>

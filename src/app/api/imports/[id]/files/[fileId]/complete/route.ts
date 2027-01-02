@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { assembleImportFile, syncReceivedChunksFromDisk } from "@/modules/imports/files";
 import { processUploadedFile } from "@/modules/imports/post-upload";
 import { serializeFile } from "@/modules/imports/serialize";
@@ -13,7 +14,7 @@ const bodySchema = z.object({
 type Params = { params: Promise<{ id: string; fileId: string }> };
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const { id, fileId } = await params;

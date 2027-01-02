@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   createCampaign,
   listCampaignsWithStats,
@@ -12,14 +13,14 @@ const createSchema = z.object({
 });
 
 export async function GET() {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.CAMPAIGNS_VIEW);
   if (auth.response) return auth.response;
-  const campaigns = await listCampaignsWithStats();
+  const campaigns = await listCampaignsWithStats(auth.session);
   return NextResponse.json({ campaigns });
 }
 
 export async function POST(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.CAMPAIGNS_CREATE);
   if (auth.response) return auth.response;
   const json = await request.json();
   const parsed = createSchema.safeParse(json);

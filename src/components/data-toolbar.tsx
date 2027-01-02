@@ -25,13 +25,13 @@ export function DataToolbar({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between",
+        "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between",
         className,
       )}
     >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
         {onSearchChange !== undefined ? (
-          <div className="relative w-full min-w-[200px] max-w-sm">
+          <div className="relative w-[min(100%,20rem)] min-w-[200px] shrink-0">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden
@@ -53,7 +53,7 @@ export function DataToolbar({
             ) : null}
           </div>
         ) : null}
-        {filters ? <div className="flex flex-wrap items-center gap-2">{filters}</div> : null}
+        {filters ? <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 pt-0.5">{filters}</div> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>

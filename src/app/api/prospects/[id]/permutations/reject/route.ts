@@ -1,8 +1,10 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { normalizeEmail } from "@/lib/normalize";
 import { normalizeStoredPattern } from "@/modules/intelligence/email-pattern-library";
 import { learnPatternsForOrgDebounced } from "@/modules/intelligence/learn-debounce";
+import { findVisibleProspect } from "@/modules/prospects/service";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -14,7 +16,7 @@ const bodySchema = z.object({
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_FIND);
   if (auth.response) return auth.response;
   const { id: prospectId } = await params;
   const json = await request.json();
@@ -22,6 +24,9 @@ export async function POST(request: Request, { params }: Params) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
+
+  const visible = await findVisibleProspect(auth.session, prospectId);
+  if (!visible) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const prospect = await prisma.prospect.findFirst({
     where: { id: prospectId, deletedAt: null },

@@ -1,10 +1,11 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { userCanExport } from "@/lib/export-capability";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 
 export async function GET() {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_VIEW);
   if (auth.response) return auth.response;
   const session = auth.session;
 
@@ -15,7 +16,16 @@ export async function GET() {
       orderBy: { name: "asc" },
     }),
     prisma.campaign.findMany({
-      where: { active: true },
+      where: {
+        active: true,
+        ...(session.access &&
+        !session.access.isAdmin &&
+        session.access.visibility.mode === "CUSTOM"
+          ? session.access.visibility.campaignIds.length
+            ? { id: { in: session.access.visibility.campaignIds } }
+            : { id: "00000000-0000-0000-0000-000000000000" }
+          : {}),
+      },
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
@@ -39,6 +49,7 @@ export async function GET() {
     imports,
     customFields,
     canExport,
-    isAdmin: session.role === "ADMIN",
+    isAdmin: Boolean(session.access?.isAdmin),
+    permissions: session.permissions ?? [],
   });
 }

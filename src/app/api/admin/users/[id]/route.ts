@@ -1,11 +1,12 @@
-import { requireAdminApi } from "@/lib/api-admin";
-import { deactivateUser } from "@/modules/users/service";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
+import { deactivateUser, LastAdminError } from "@/modules/users/service";
 import { NextResponse } from "next/server";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function PATCH(_request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.USERS_MANAGE);
   if (auth.response) return auth.response;
 
   const { id } = await params;
@@ -20,7 +21,13 @@ export async function PATCH(_request: Request, { params }: Params) {
   try {
     const user = await deactivateUser(id);
     return NextResponse.json({ user });
-  } catch {
+  } catch (error) {
+    if (error instanceof LastAdminError) {
+      return NextResponse.json(
+        { error: "The last active Admin cannot be deactivated." },
+        { status: 400 },
+      );
+    }
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 }

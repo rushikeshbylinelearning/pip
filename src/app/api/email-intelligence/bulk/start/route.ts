@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   countForGenerateJob,
   startGenerateCandidatesJob,
@@ -16,7 +17,7 @@ const bodySchema = z.object({
 const LARGE_THRESHOLD = 50_000;
 
 export async function POST(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_BULK);
   if (auth.response) return auth.response;
   const session = auth.session;
 

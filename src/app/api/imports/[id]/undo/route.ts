@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { getImportById, startUndoJob } from "@/modules/imports/service";
 import { serializeImport } from "@/modules/imports/serialize";
 import { NextResponse } from "next/server";
@@ -11,11 +12,8 @@ const bodySchema = z.object({
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_UNDO);
   if (auth.response) return auth.response;
-  if (auth.session.role !== "ADMIN") {
-    return NextResponse.json({ error: "Admin only" }, { status: 403 });
-  }
 
   const { id } = await params;
   const imp = await getImportById(id);

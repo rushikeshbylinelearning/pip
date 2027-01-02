@@ -14,6 +14,7 @@ import {
 } from "@/modules/intelligence/providers/finder";
 import { runVerifyOnProspectEmail } from "@/modules/intelligence/verification-policy";
 import { learnPatternsForOrgDebounced } from "@/modules/intelligence/learn-debounce";
+import { prospectVisibilityWhere } from "@/modules/prospects/service";
 import type { Prisma } from "@prisma/client";
 
 export type EnrichResult = {
@@ -47,8 +48,9 @@ export async function enrichProspect(
     forceFinders?: boolean;
   },
 ): Promise<EnrichResult> {
+  const visibility = await prospectVisibilityWhere(session);
   const prospect = await prisma.prospect.findFirst({
-    where: { id: prospectId, deletedAt: null },
+    where: { id: prospectId, deletedAt: null, ...visibility },
     include: {
       emails: true,
       organization: { select: { id: true, name: true, domain: true } },
@@ -82,13 +84,14 @@ export async function enrichProspect(
       domain,
       organizationId: prospect.organizationId ?? undefined,
       prospectId: prospect.id,
+      session,
     });
     const pick = generated.find(
       (c) =>
-        c.label === "LIKELY" &&
+        (c.label === "LIKELY" || c.label === "PROBABLE") &&
         !c.takenBy &&
         c.generationMethod !== "GLOBAL_FALLBACK" &&
-        c.patternConfidence?.status === "ACTIVE",
+        (c.patternConfidence?.sampleSize ?? 0) >= 1,
     );
     if (pick && !options?.forceFinders) {
       const promoted = pick.id

@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { setUserCanExport } from "@/modules/users/service";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -8,7 +9,7 @@ type Params = { params: Promise<{ id: string }> };
 const bodySchema = z.object({ canExport: z.boolean() });
 
 export async function PATCH(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.USERS_MANAGE);
   if (auth.response) return auth.response;
 
   const { id } = await params;

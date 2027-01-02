@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { requireWorkerOnline } from "@/lib/worker-guard";
 import { getImportById, startCommitJob } from "@/modules/imports/service";
 import { serializeImport } from "@/modules/imports/serialize";
@@ -14,7 +15,7 @@ const bodySchema = z.object({
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const worker = await requireWorkerOnline();

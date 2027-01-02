@@ -1,39 +1,10 @@
 "use client";
 
+import { useAppStatus } from "@/components/app-status-provider";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-
-type RunningImport = {
-  id: string;
-  name: string;
-  status: string;
-  progressPercent: number;
-};
 
 export function ImportRunningBanner() {
-  const [running, setRunning] = useState<RunningImport | null>(null);
-
-  useEffect(() => {
-    let active = true;
-
-    async function poll() {
-      try {
-        const res = await fetch("/api/imports/running");
-        if (!res.ok) return;
-        const data = (await res.json()) as { import: RunningImport | null };
-        if (active) setRunning(data.import);
-      } catch {
-        // ignore
-      }
-    }
-
-    poll();
-    const id = setInterval(poll, 2000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, []);
+  const { runningImport: running } = useAppStatus();
 
   if (!running) return null;
 

@@ -6,7 +6,14 @@ import { getProspectPermutationBundle } from "@/modules/intelligence/prospect-pe
 export async function saveTopPermutationCandidate(prospectId: string): Promise<boolean> {
   const bundle = await getProspectPermutationBundle(prospectId);
   const best = bundle?.best;
-  if (!best || best.label === "Taken by other" || best.savedOnProspect) return false;
+  if (
+    !best ||
+    best.label === "Taken by other" ||
+    best.label === "Already saved" ||
+    best.savedOnProspect
+  ) {
+    return false;
+  }
 
   const prospect = await prisma.prospect.findUnique({
     where: { id: prospectId },
@@ -26,8 +33,13 @@ export async function saveTopPermutationCandidate(prospectId: string): Promise<b
       normalizedEmail: email,
       generationMethod: "PATTERN",
       scores: {},
-      plausibility: best.label === "Most likely" ? 85 : 60,
-      label: best.label === "Most likely" ? "LIKELY" : "POSSIBLE",
+      plausibility: best.score ?? 0,
+      label:
+        best.label === "Most likely"
+          ? "LIKELY"
+          : best.label === "Probable"
+            ? "PROBABLE"
+            : "POSSIBLE",
       whyText: best.labelDetail ?? best.label,
       evidenceRefs: [],
       status: "PROPOSED",

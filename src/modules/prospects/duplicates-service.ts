@@ -111,6 +111,8 @@ export async function getProspectDuplicateCandidates(
     where: {
       status: "OPEN",
       OR: [{ prospectAId: prospectId }, { prospectBId: prospectId }],
+      prospectA: { ...activeProspectWhere, ...visibility },
+      prospectB: { ...activeProspectWhere, ...visibility },
     },
     orderBy: { score: "desc" },
     include: {

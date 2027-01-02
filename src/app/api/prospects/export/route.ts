@@ -1,4 +1,5 @@
-import { requireExportApi } from "@/lib/export-capability";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { ProspectExportFormat } from "@prisma/client";
 import { createReadStream } from "node:fs";
 import { NextResponse } from "next/server";
@@ -34,7 +35,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireExportApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_EXPORT);
   if (auth.response) return auth.response;
   const session = auth.session;
 

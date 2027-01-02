@@ -1,13 +1,12 @@
 import { SignJWT, jwtVerify } from "jose";
 import type { NextResponse } from "next/server";
-import type { UserRole } from "@prisma/client";
 
 export const SESSION_COOKIE_NAME = "pip_session";
 const SESSION_MAX_AGE_SEC = 12 * 60 * 60;
 
 export type SessionTokenPayload = {
   userId: string;
-  role: UserRole;
+  sessionVersion: number;
 };
 
 function getSessionSecretKey(): Uint8Array {
@@ -21,7 +20,10 @@ function getSessionSecretKey(): Uint8Array {
 export async function createSessionToken(
   payload: SessionTokenPayload,
 ): Promise<string> {
-  return new SignJWT({ userId: payload.userId, role: payload.role })
+  return new SignJWT({
+    userId: payload.userId,
+    sessionVersion: payload.sessionVersion,
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${SESSION_MAX_AGE_SEC}s`)
@@ -36,11 +38,12 @@ export async function verifySessionToken(
       algorithms: ["HS256"],
     });
     const userId = payload.userId;
-    const role = payload.role;
-    if (typeof userId !== "string" || (role !== "ADMIN" && role !== "SALES")) {
+    if (typeof userId !== "string" || userId.length === 0) {
       return null;
     }
-    return { userId, role };
+    const sessionVersion =
+      typeof payload.sessionVersion === "number" ? payload.sessionVersion : 0;
+    return { userId, sessionVersion };
   } catch {
     return null;
   }

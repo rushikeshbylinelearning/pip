@@ -21,8 +21,9 @@ export async function runLearnPatternsAll(payload: AllPayload): Promise<void> {
   });
   if (!job) return;
 
-  const checkpoint = (job.payload ?? {}) as { offset?: number };
+  const checkpoint = (job.payload ?? {}) as { offset?: number; userId?: string };
   let offset = checkpoint.offset ?? 0;
+  const userId = checkpoint.userId;
 
   if (job.status === "PENDING") {
     const total = await prisma.organization.count({
@@ -68,7 +69,7 @@ export async function runLearnPatternsAll(payload: AllPayload): Promise<void> {
         where: { id: job.id },
         data: {
           status: "COMPLETED",
-          payload: { offset, done: true },
+          payload: { offset, done: true, ...(userId ? { userId } : {}) },
         },
       });
       return;
@@ -93,14 +94,17 @@ export async function runLearnPatternsAll(payload: AllPayload): Promise<void> {
       data: {
         processed: (current?.processed ?? 0) + orgs.length,
         errors: (current?.errors ?? 0) + batchErrors,
-        payload: { offset },
+        payload: { offset, ...(userId ? { userId } : {}) },
       },
     });
 
     if (orgs.length < ORG_BATCH) {
       await prisma.backgroundJob.update({
         where: { id: job.id },
-        data: { status: "COMPLETED", payload: { offset, done: true } },
+        data: {
+          status: "COMPLETED",
+          payload: { offset, done: true, ...(userId ? { userId } : {}) },
+        },
       });
       return;
     }
@@ -122,11 +126,12 @@ export async function enqueueLearnPatternsForImportOrganizations(
   }
 }
 
-export async function startLearnPatternsAllJob(): Promise<string> {
+export async function startLearnPatternsAllJob(userId?: string): Promise<string> {
   const job = await prisma.backgroundJob.create({
     data: {
       type: JOB_LEARN_PATTERNS_ALL,
       status: "PENDING",
+      payload: userId ? { userId } : undefined,
     },
   });
   await enqueue(

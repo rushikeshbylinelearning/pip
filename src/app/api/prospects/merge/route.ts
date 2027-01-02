@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { mergeProspects } from "@/modules/prospects/merge";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -11,7 +12,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_MERGE);
   if (auth.response) return auth.response;
 
   const json = await request.json();

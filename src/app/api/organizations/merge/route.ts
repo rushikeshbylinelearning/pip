@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { mergeOrganizations } from "@/modules/organizations/merge";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -10,7 +11,7 @@ const schema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.ORGANIZATIONS_MERGE);
   if (auth.response) return auth.response;
   const body = schema.safeParse(await request.json());
   if (!body.success) {

@@ -10,6 +10,8 @@ import type { ProspectGridRow, ProspectPatchChanges } from "./grid-types";
 import { getProspectGridRowById } from "./grid-query";
 import { prospectVisibilityWhere } from "./service";
 import { recordProspectAssignment } from "./assignment-service";
+import { can } from "@/lib/access";
+import { PERMISSIONS } from "@/lib/permissions";
 
 function fullNameFrom(first: string, last: string): string {
   return `${first} ${last}`.trim();
@@ -26,13 +28,6 @@ export async function patchProspect(
 > {
   const visibilityWhere = await prospectVisibilityWhere(session);
 
-  if (
-    changes.assignedToId !== undefined &&
-    session.role !== "ADMIN"
-  ) {
-    return { ok: false, error: "NOT_FOUND" };
-  }
-
   return prisma.$transaction(async (tx) => {
     const existing = await tx.prospect.findFirst({
       where: { id: prospectId, deletedAt: null, ...visibilityWhere },
@@ -40,6 +35,18 @@ export async function patchProspect(
     });
     if (!existing) {
       return { ok: false as const, error: "NOT_FOUND" as const };
+    }
+    if (changes.assignedToId !== undefined) {
+      const assignAny = await can(session, PERMISSIONS.PROSPECTS_ASSIGN_ANY);
+      const assignSelf = await can(session, PERMISSIONS.PROSPECTS_ASSIGN_SELF);
+      const target = changes.assignedToId;
+      const selfOk =
+        assignSelf &&
+        (target === session.id ||
+          (target === null && existing.assignedToId === session.id));
+      if (!assignAny && !selfOk) {
+        return { ok: false as const, error: "NOT_FOUND" as const };
+      }
     }
     if (existing.version !== expectedVersion) {
       const current = await getProspectGridRowById(session, prospectId);

@@ -71,6 +71,7 @@ export type GenerateCandidatesInput = {
   domain: string;
   organizationId?: string;
   prospectId?: string;
+  session?: import("@/lib/auth").SessionUser;
 };
 
 export function labelFromScore(score: number): CandidatePlausibilityLabel {
@@ -145,25 +146,17 @@ export const noopCandidateEnhancer: CandidateEnhancer = {
 
 let globalFreqCache: { at: number; map: Map<string, number> } | null = null;
 
-export async function getGlobalPatternFrequencies(): Promise<Map<string, number>> {
-  if (globalFreqCache && Date.now() - globalFreqCache.at < 60_000) {
-    return globalFreqCache.map;
-  }
-
-  const rows = await prisma.emailPattern.groupBy({
-    by: ["pattern"],
-    _sum: { matchCount: true },
+export async function getGlobalPatternFrequencies(exclude?: {
+  email: string;
+  first: string;
+  last: string;
+} | null): Promise<Map<string, number>> {
+  const { getCappedGlobalPatternFrequencies } = await import(
+    "@/modules/intelligence/global-pattern-freq"
+  );
+  return getCappedGlobalPatternFrequencies({
+    excludeEmail: exclude?.email ?? null,
   });
-  const total = rows.reduce((sum, r) => sum + (r._sum.matchCount ?? 0), 0) || 1;
-  const map = new Map<string, number>();
-  for (const row of rows) {
-    map.set(row.pattern, (row._sum.matchCount ?? 0) / total);
-  }
-  for (const p of FALLBACK_PATTERNS) {
-    if (!map.has(p)) map.set(p, 0);
-  }
-  globalFreqCache = { at: Date.now(), map };
-  return map;
 }
 
 export function dedupeAddresses(
@@ -183,6 +176,7 @@ export function dedupeAddresses(
 async function resolvePatternList(
   organizationId: string | undefined,
   domain: string,
+  excludeEmail?: string | null,
 ) {
   let domainPatterns: Awaited<
     ReturnType<typeof getDomainPatternsForCandidates>
@@ -191,7 +185,20 @@ async function resolvePatternList(
   let conflicted = false;
   let usedStale = false;
 
-  if (organizationId) {
+  if (organizationId && excludeEmail) {
+    const { recomputeDomainPatterns } = await import(
+      "@/modules/intelligence/holdout-patterns"
+    );
+    const resolved = await recomputeDomainPatterns({
+      organizationId,
+      domain,
+      excludeEmail,
+    });
+    domainPatterns = resolved.patterns;
+    fromGroup = resolved.fromGroup;
+    conflicted = resolved.conflicted;
+    usedStale = resolved.usedStale;
+  } else if (organizationId) {
     const resolved = await getDomainPatternsForCandidates({
       organizationId,
       domain,
@@ -223,6 +230,17 @@ function addressesForPatterns(
   return dedupeAddresses(raw);
 }
 
+function candidateLabelFromPermutation(
+  label: string,
+): EmailCandidateLabel {
+  if (label === "Most likely") return "LIKELY";
+  if (label === "Probable") return "PROBABLE";
+  if (label === "Seen at this domain" || label === "Common pattern") {
+    return "POSSIBLE";
+  }
+  return "LOW";
+}
+
 export async function generateCandidates(
   input: GenerateCandidatesInput,
   options?: {
@@ -237,35 +255,36 @@ export async function generateCandidates(
     return [];
   }
 
-  let enhancer = options?.enhancer ?? noopCandidateEnhancer;
-  if (!options?.enhancer && !options?.skipAi) {
-    const { aiCandidateEnhancer } = await import("@/modules/intelligence/ai/enhancer");
-    enhancer = aiCandidateEnhancer;
+  if (input.prospectId && input.session) {
+    const { prospectIsVisible } = await import("@/modules/prospects/service");
+    if (!(await prospectIsVisible(input.session, input.prospectId))) {
+      return [];
+    }
   }
-  const scoring = await getScoringSettings();
+
   const {
-    patterns: patternList,
-    domainPatterns,
-    fromGroup,
-    conflicted,
-    usedStale,
-  } = await resolvePatternList(input.organizationId, domain);
-  let addresses = addressesForPatterns(input, patternList);
+    extractMiddleFromFirst,
+    generateAllPermutations,
+    rankPermutationsForProspect,
+  } = await import("@/modules/intelligence/permutations");
+  const split = extractMiddleFromFirst(input.first);
+  const ranked = await rankPermutationsForProspect({
+    prospectId: input.prospectId,
+    organizationId: input.organizationId,
+    domain,
+    permutations: generateAllPermutations({
+      first: split.first || input.first,
+      middle: split.middle,
+      last: input.last,
+      domain,
+    }),
+    session: input.session,
+    excludeEmail: options?.excludeEmail ?? null,
+  });
 
-  const rejected = new Set<string>();
-  if (input.prospectId) {
-    const rejectedRows = await prisma.emailCandidate.findMany({
-      where: { prospectId: input.prospectId, status: "REJECTED" },
-      select: { normalizedEmail: true },
-    });
-    for (const r of rejectedRows) rejected.add(r.normalizedEmail);
-    addresses = addresses.filter((a) => !rejected.has(normalizeEmail(a.email)));
-  }
-
-  const statsByPattern = new Map(domainPatterns.map((p) => [p.pattern, p]));
-  const whyByPattern = new Map(domainPatterns.map((p) => [p.pattern, p.whyDetail]));
-  const globalFreq = await getGlobalPatternFrequencies();
-  const orgHasData = domainPatterns.some((p) => p.sampleSize > 0);
+  const predictions = ranked.filter(
+    (row) => row.label !== "Already saved" && !row.rejected,
+  );
 
   const orgDomain = input.organizationId
     ? await prisma.organizationDomain.findFirst({
@@ -273,213 +292,94 @@ export async function generateCandidates(
       })
     : await prisma.organizationDomain.findUnique({ where: { domain } });
 
-  const domainScore01 = orgDomain
-    ? domainConfidenceScore({
-        isCurrent: orgDomain.isCurrent,
-        type: orgDomain.type,
-        hasMx: orgDomain.hasMx,
-        hasEvidence: orgDomain.emailCount > 0 || (orgDomain.confidence ?? 0) > 0,
-      })
-    : 0.3;
-
-  const first = input.first.trim();
-  const last = input.last.trim();
-  const middle = hasMiddleName(first);
-  const nonLatin = isNonLatinName(first, last);
-
-  let sameOrgInitialLastCount = 0;
-  if (input.organizationId) {
-    const fi = first[0]?.toLowerCase() ?? "";
-    sameOrgInitialLastCount = await prisma.prospect.count({
-      where: {
-        organizationId: input.organizationId,
-        deletedAt: null,
-        id: input.prospectId ? { not: input.prospectId } : undefined,
-        normalizedLast: last.toLowerCase(),
-        normalizedFirst: { startsWith: fi },
-      },
-    });
-  }
-
-  const emails = addresses.map((a) => normalizeEmail(a.email));
-  const takenRows = emails.length
-    ? await prisma.prospectEmail.findMany({
-        where: {
-          normalizedEmail: { in: emails },
-          prospect: { deletedAt: null },
-        },
-        select: {
-          normalizedEmail: true,
-          prospectId: true,
-          prospect: { select: { firstName: true, lastName: true } },
-        },
-      })
+  const domainPatterns = input.organizationId
+    ? (
+        await (
+          options?.excludeEmail
+            ? (
+                await import("@/modules/intelligence/holdout-patterns")
+              ).recomputeDomainPatterns({
+                organizationId: input.organizationId,
+                domain,
+                excludeEmail: options.excludeEmail,
+              })
+            : getDomainPatternsForCandidates({
+                organizationId: input.organizationId,
+                domain,
+              })
+        )
+      ).patterns
     : [];
-  const takenBy = new Map<string, { prospectId: string; name: string }>();
-  for (const t of takenRows) {
-    if (input.prospectId && t.prospectId === input.prospectId) continue;
-    takenBy.set(t.normalizedEmail, {
-      prospectId: t.prospectId,
-      name: `${t.prospect.firstName} ${t.prospect.lastName}`.trim(),
-    });
-  }
-
-  const verifications = emails.length
-    ? await prisma.emailVerification.findMany({
-        where: { email: { in: emails } },
-        orderBy: { createdAt: "desc" },
-        distinct: ["email"],
-        select: { email: true, result: true },
-      })
-    : [];
-  const verifyByEmail = new Map(verifications.map((v) => [v.email, v.result]));
-
-  const patternIds = new Map(
-    (
-      await prisma.emailPattern.findMany({
-        where: orgDomain
-          ? { organizationDomainId: orgDomain.id }
-          : { domain, pattern: { in: patternList } },
-        select: { id: true, pattern: true },
-      })
-    ).map((p) => [p.pattern, p.id]),
+  const statsByPattern = new Map(
+    domainPatterns.flatMap((p) => [
+      [p.pattern, p],
+      [patternKeyForStoredSafe(p.pattern), p],
+    ]),
   );
 
-  const exclude = options?.excludeEmail
-    ? normalizeEmail(options.excludeEmail)
-    : null;
-
-  const scored: EmailCandidate[] = addresses.map(({ email, pattern }) => {
-    const orgRow = statsByPattern.get(pattern);
-    const matchCount = orgRow?.matchCount ?? 0;
-    let sampleSize = orgRow?.sampleSize ?? 0;
-    let recentSample = orgRow?.recentSampleSize ?? 0;
-    const recentMatch = orgRow?.recentMatchCount ?? 0;
-    if (exclude && extractDomain(exclude) === domain) {
-      sampleSize = Math.max(0, sampleSize - 1);
-      recentSample = Math.max(0, recentSample - 1);
-    }
-
-    const patternScore = orgRow
-      ? patternStrengthScore({
-          recentConfidence: orgRow.confidence,
-          status: conflicted ? "CONFLICTED" : usedStale ? "STALE" : orgRow.status,
-        })
-      : (globalFreq.get(pattern) ?? 0) * 0.5;
-
-    const confirmedShare =
-      orgRow && orgRow.sampleSize > 0
-        ? orgRow.confirmedCount / orgRow.sampleSize
-        : 0;
-    const evidenceScore = evidenceQualityScore({
-      sampleSize,
-      recentSampleSize: recentSample,
-      confirmedOrValidShare: confirmedShare,
-    });
-
-    const local = email.split("@")[0] ?? "";
-    const identity = identityMatchScore({
-      first,
-      last,
-      localPart: local,
-      hasMiddleName: middle,
-      nonLatin,
-      sameOrgInitialLastCount,
-      pattern,
-    });
-
-    const taken = takenBy.get(normalizeEmail(email));
-    const verifyStatus = verifyByEmail.get(normalizeEmail(email)) ?? null;
+  const scored: EmailCandidate[] = predictions.map((row) => {
+    const orgRow =
+      statsByPattern.get(row.patternKey) ?? statsByPattern.get(row.template);
+    const label = candidateLabelFromPermutation(row.label);
+    const generationMethod: EmailCandidateGenerationMethod = orgRow
+      ? "PATTERN"
+      : row.label === "Common pattern"
+        ? "GLOBAL_FALLBACK"
+        : "PATTERN";
     const scores: ScoreDimensions = {
-      patternStrength: patternScore,
-      domainConfidence: domainScore01,
-      identityMatch: identity,
-      evidenceQuality: evidenceScore,
+      patternStrength: row.score / 100,
+      domainConfidence: orgDomain ? 0.6 : 0.3,
+      identityMatch: 0.5,
+      evidenceQuality: orgRow ? Math.min(orgRow.sampleSize / 20, 1) : 0,
       aiAssessment: null,
-      verificationResult: verificationResultScore(verifyStatus),
+      verificationResult: null,
     };
-    let plausibility = computePlausibility(scores, scoring.weights);
-    let label = labelFromPlausibility(
-      plausibility,
-      scoring.likelyThreshold,
-      scoring.possibleThreshold,
-    );
-    if (taken) {
-      const collided = applyTakenCollision(plausibility, scoring.possibleThreshold);
-      label = collided.label;
-      plausibility = collided.plausibility;
-    }
-
-    const customWhy = whyByPattern.get(pattern);
-    let why =
-      customWhy ??
-      buildWhyText({
-        pattern,
-        domain,
-        matchCount,
-        sampleSize,
-        orgKnown: orgHasData,
-      }) + (fromGroup ? " (from group)" : "");
-    if (taken) why = `Taken by ${taken.name}. ${why}`;
-
-    const generationMethod: EmailCandidateGenerationMethod = fromGroup
-      ? "GROUP_PATTERN"
-      : orgRow
-        ? "PATTERN"
-        : "GLOBAL_FALLBACK";
-
-    const breakdown: ScoreBreakdown = {
-      patternScore,
-      evidenceScore,
-      domainScore: domainScore01,
-    };
-
     return {
-      email,
-      pattern,
-      score: plausibility,
-      plausibility,
+      email: row.email,
+      pattern: row.patternKey as PatternTemplate,
+      score: row.score,
+      plausibility: row.score,
       label,
-      breakdown,
+      breakdown: {
+        patternScore: row.score / 100,
+        evidenceScore: scores.evidenceQuality ?? 0,
+        domainScore: scores.domainConfidence ?? 0,
+      },
       scores,
-      why,
-      whyText: why,
+      why: row.labelDetail ?? row.label,
+      whyText: row.takenBy
+        ? `Taken by ${row.takenBy}. ${row.labelDetail ?? row.label}`
+        : (row.labelDetail ?? row.label),
       evidenceRefs: orgRow
-        ? [{ pattern, matchCount, sampleSize, recentMatch }]
+        ? [
+            {
+              pattern: row.patternKey,
+              matchCount: orgRow.matchCount,
+              sampleSize: orgRow.sampleSize,
+            },
+          ]
         : [],
       generationMethod,
-      verificationStatus: verifyStatus,
       patternConfidence: orgRow
-        ? { matchCount, sampleSize, status: orgRow.status }
+        ? {
+            matchCount: orgRow.matchCount,
+            sampleSize: orgRow.sampleSize,
+            status: orgRow.status,
+          }
         : undefined,
-      takenBy: taken?.name ?? null,
+      takenBy: row.takenBy ?? null,
     };
   });
 
-  scored.sort((a, b) => b.plausibility - a.plausibility || a.email.localeCompare(b.email));
-
-  const extraCtx =
-    options?.skipAi && options?.enhancer == null
-      ? {
-          organizationName: null as string | null,
-          title: null as string | null,
-          location: null as string | null,
-          websiteHost: null as string | null,
-          domains: [] as CandidateEnhancerContext["domains"],
-        }
-      : await loadEnhancerContext(input, domain, orgDomain?.organizationId);
-  const sampleLocalParts =
-    !options?.skipAi &&
-    (conflicted || domainPatterns.some((p) => p.status === "WEAK" || p.status === "CONFLICTED"))
-      ? await loadSampleLocalParts(orgDomain?.id ?? null)
-      : [];
-
+  let enhancer = options?.enhancer ?? noopCandidateEnhancer;
+  if (!options?.enhancer && !options?.skipAi) {
+    const { aiCandidateEnhancer } = await import("@/modules/intelligence/ai/enhancer");
+    enhancer = aiCandidateEnhancer;
+  }
   const enhanced = await enhancer.enhance(scored, {
     ...input,
     domain,
-    domainScore: domainScore01,
-    conflicted,
-    usedStale,
+    domainScore: orgDomain ? 0.6 : 0.3,
     domainPatterns: domainPatterns.map((p) => ({
       pattern: p.pattern,
       status: p.status,
@@ -487,11 +387,19 @@ export async function generateCandidates(
       matchCount: p.matchCount,
       sampleSize: p.sampleSize,
     })),
-    sampleLocalParts,
-    ...extraCtx,
   });
 
   if (options?.persist !== false && input.prospectId) {
+    const patternIds = new Map(
+      (
+        await prisma.emailPattern.findMany({
+          where: orgDomain
+            ? { organizationDomainId: orgDomain.id }
+            : { domain },
+          select: { id: true, pattern: true },
+        })
+      ).map((p) => [p.pattern, p.id]),
+    );
     await persistCandidates(input.prospectId, enhanced, {
       organizationId: input.organizationId ?? orgDomain?.organizationId ?? null,
       organizationDomainId: orgDomain?.id ?? null,
@@ -506,11 +414,14 @@ export async function generateCandidates(
         },
       },
     });
-    // aiNote / aiInfluenced come from the row itself
     return stored.map((row) => dtoFromRow(row));
   }
 
   return enhanced;
+}
+
+function patternKeyForStoredSafe(value: string): string {
+  return value;
 }
 
 function dtoFromRow(row: {
@@ -590,7 +501,14 @@ async function persistCandidates(
       organizationId: ctx.organizationId,
       organizationDomainId: ctx.organizationDomainId,
       email: c.email,
-      patternId: ctx.patternIds.get(c.pattern) ?? null,
+      patternId:
+        ctx.patternIds.get(c.pattern) ??
+        ctx.patternIds.get(
+          (await import("@/modules/intelligence/email-pattern-library")).normalizeStoredPattern(
+            c.pattern,
+          ),
+        ) ??
+        null,
       generationMethod: c.generationMethod,
       scores: c.scores as unknown as Prisma.InputJsonValue,
       plausibility: c.plausibility,

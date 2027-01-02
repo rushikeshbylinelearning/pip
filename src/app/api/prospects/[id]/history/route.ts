@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { formatAuditEntry } from "@/modules/prospects/audit-history";
 import { getProspectById } from "@/modules/prospects/service";
@@ -7,7 +8,7 @@ import { NextResponse } from "next/server";
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_VIEW);
   if (auth.response) return auth.response;
   const session = auth.session;
   const { id } = await params;

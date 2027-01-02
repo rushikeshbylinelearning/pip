@@ -7,19 +7,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { useAppStatus } from "@/components/app-status-provider";
 import { cn } from "@/lib/utils";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-
-type ActiveJob = {
-  id: string;
-  type: string;
-  status: string;
-  total: number;
-  processed: number;
-  errors: number;
-};
 
 const LABELS: Record<string, string> = {
   "learn-patterns-all": "Pattern learning",
@@ -38,27 +29,7 @@ function jobHref(type: string): string {
 }
 
 export function BackgroundJobIndicator({ className }: { className?: string }) {
-  const [jobs, setJobs] = useState<ActiveJob[]>([]);
-
-  useEffect(() => {
-    let active = true;
-    async function poll() {
-      try {
-        const res = await fetch("/api/background-jobs/active");
-        if (!res.ok) return;
-        const data = (await res.json()) as { jobs: ActiveJob[] };
-        if (active) setJobs(data.jobs ?? []);
-      } catch {
-        // ignore
-      }
-    }
-    void poll();
-    const id = setInterval(poll, 2000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, []);
+  const { jobs } = useAppStatus();
 
   if (!jobs.length) return null;
 

@@ -20,7 +20,9 @@ export async function mergeOrganizations(
   | { ok: true; mergeLogId: string }
   | { ok: false; error: "FORBIDDEN" | "NOT_FOUND" | "INVALID" }
 > {
-  if (session.role !== "ADMIN") {
+  const { can } = await import("@/lib/access");
+  const { PERMISSIONS } = await import("@/lib/permissions");
+  if (!(await can(session, PERMISSIONS.ORGANIZATIONS_MERGE))) {
     return { ok: false, error: "FORBIDDEN" };
   }
   if (survivorId === mergedId) {
@@ -202,7 +204,9 @@ export async function undoOrgMerge(
   | { ok: true }
   | { ok: false; error: "FORBIDDEN" | "NOT_FOUND" | "ALREADY_UNDONE" }
 > {
-  if (session.role !== "ADMIN") {
+  const { can } = await import("@/lib/access");
+  const { PERMISSIONS } = await import("@/lib/permissions");
+  if (!(await can(session, PERMISSIONS.MERGES_UNDO))) {
     return { ok: false, error: "FORBIDDEN" };
   }
 

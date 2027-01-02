@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { buildProvider } from "@/modules/intelligence/providers/verification";
 import { MockProvider } from "@/modules/intelligence/providers/verification/mock";
 import {
@@ -13,7 +14,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.SETTINGS_MANAGE);
   if (auth.response) return auth.response;
   const json = await request.json();
   const parsed = bodySchema.safeParse(json);

@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { generateCandidates } from "@/modules/intelligence/candidates";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -12,7 +13,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_FIND);
   if (auth.response) return auth.response;
 
   const json = await request.json();
@@ -21,6 +22,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
 
-  const candidates = await generateCandidates(parsed.data);
+  if (parsed.data.prospectId) {
+    const { findVisibleProspect } = await import("@/modules/prospects/service");
+    const visible = await findVisibleProspect(auth.session, parsed.data.prospectId);
+    if (!visible) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+  }
+
+  const candidates = await generateCandidates({
+    ...parsed.data,
+    session: auth.session,
+  });
   return NextResponse.json({ candidates });
 }

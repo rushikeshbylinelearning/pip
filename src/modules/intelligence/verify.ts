@@ -1,4 +1,4 @@
-import { promises as dns } from "node:dns";
+import { promises as dnsPromises } from "node:dns";
 import { extractDomain, normalizeEmail } from "@/lib/normalize";
 import { prisma } from "@/lib/db";
 import {
@@ -41,9 +41,29 @@ export type VerifyEmailResult = {
   domain: string;
 };
 
-let dnsConcurrency = 20;
+let dnsConcurrency = 6;
 const dnsWaiters: (() => void)[] = [];
 let dnsInFlight = 0;
+const DNS_LOOKUP_TIMEOUT_MS = 4000;
+
+function dnsTimeout<T>(fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(fallback), DNS_LOOKUP_TIMEOUT_MS);
+  });
+}
+
+function isTransientDnsError(code: string | undefined): boolean {
+  return (
+    code === "ETIMEOUT" ||
+    code === "ESERVFAIL" ||
+    code === "EAI_AGAIN" ||
+    code === "EREFUSED"
+  );
+}
+
+async function sleepMs(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 async function withDnsSlot<T>(fn: () => Promise<T>): Promise<T> {
   if (dnsInFlight >= dnsConcurrency) {
@@ -85,25 +105,35 @@ async function resolveDomainHosts(
   domain: string,
 ): Promise<{ resolves: boolean; reason?: string; timedOut?: boolean }> {
   return withDnsSlot(async () => {
-    try {
-      await dns.resolveAny(domain);
-      return { resolves: true };
-    } catch (err) {
+    const lookup = (async () => {
       try {
-        await dns.resolve4(domain);
+        await dnsPromises.resolveAny(domain);
         return { resolves: true };
-      } catch (err2) {
-        const msg = err2 instanceof Error ? err2.message : String(err2);
-        const timedOut =
-          /timeout|ETIMEOUT|ENOTFOUND/i.test(msg) &&
-          (err as NodeJS.ErrnoException)?.code === "ETIMEOUT";
-        const code = (err2 as NodeJS.ErrnoException)?.code;
-        if (code === "ETIMEOUT" || timedOut) {
-          return { resolves: false, reason: "DNS timeout", timedOut: true };
+      } catch (err) {
+        try {
+          await dnsPromises.resolve4(domain);
+          return { resolves: true };
+        } catch (err2) {
+          const msg = err2 instanceof Error ? err2.message : String(err2);
+          const timedOut =
+            /timeout|ETIMEOUT|ENOTFOUND/i.test(msg) &&
+            (err as NodeJS.ErrnoException)?.code === "ETIMEOUT";
+          const code = (err2 as NodeJS.ErrnoException)?.code;
+          if (code === "ETIMEOUT" || timedOut) {
+            return { resolves: false, reason: "DNS timeout", timedOut: true };
+          }
+          return { resolves: false, reason: "No DNS records" };
         }
-        return { resolves: false, reason: "No DNS records" };
       }
-    }
+    })();
+    return Promise.race([
+      lookup,
+      dnsTimeout({
+        resolves: false,
+        reason: "DNS timeout",
+        timedOut: true,
+      }),
+    ]);
   });
 }
 
@@ -111,19 +141,39 @@ async function lookupMx(
   domain: string,
 ): Promise<{ hasMx: boolean; hosts: string[]; reason?: string; timedOut?: boolean }> {
   return withDnsSlot(async () => {
-    try {
-      const records = await dns.resolveMx(domain);
-      const hosts = records
-        .sort((a, b) => a.priority - b.priority)
-        .map((r) => r.exchange.toLowerCase());
-      return { hasMx: hosts.length > 0, hosts };
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === "ETIMEOUT") {
-        return { hasMx: false, hosts: [], reason: "MX timeout", timedOut: true };
+    const lookup = (async () => {
+      let lastCode: string | undefined;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const records = await dnsPromises.resolveMx(domain);
+          const hosts = records
+            .sort((a, b) => a.priority - b.priority)
+            .map((r) => r.exchange.toLowerCase());
+          return { hasMx: hosts.length > 0, hosts };
+        } catch (err) {
+          lastCode = (err as NodeJS.ErrnoException)?.code;
+          if (!isTransientDnsError(lastCode)) {
+            return { hasMx: false, hosts: [], reason: "No MX records" };
+          }
+          await sleepMs(150 * (attempt + 1));
+        }
       }
-      return { hasMx: false, hosts: [], reason: "No MX records" };
-    }
+      return {
+        hasMx: false,
+        hosts: [] as string[],
+        reason: "MX timeout",
+        timedOut: true,
+      };
+    })();
+    return Promise.race([
+      lookup,
+      dnsTimeout({
+        hasMx: false,
+        hosts: [] as string[],
+        reason: "MX timeout",
+        timedOut: true,
+      }),
+    ]);
   });
 }
 
@@ -144,33 +194,46 @@ async function getDomainDns(domain: string): Promise<{
     };
   }
 
-  const resolveResult = await resolveDomainHosts(domain);
-  let hasMx = false;
-  let mxHosts: string[] = [];
-  let timedOut = resolveResult.timedOut ?? false;
-  if (resolveResult.resolves) {
-    const mx = await lookupMx(domain);
-    hasMx = mx.hasMx;
-    mxHosts = mx.hosts;
-    timedOut = mx.timedOut ?? false;
+  const mx = await lookupMx(domain);
+  if (mx.timedOut) {
+    return {
+      resolves: false,
+      hasMx: false,
+      mxHosts: [],
+      isCatchAll: null,
+      timedOut: true,
+    };
   }
 
-  if (!timedOut) {
-    await upsertDomainCache({
-      domain,
-      resolves: resolveResult.resolves,
-      hasMx,
-      mxHosts,
-    });
+  let resolves = mx.hasMx;
+  if (!resolves) {
+    const resolveResult = await resolveDomainHosts(domain);
+    if (resolveResult.timedOut) {
+      return {
+        resolves: false,
+        hasMx: false,
+        mxHosts: [],
+        isCatchAll: null,
+        timedOut: true,
+      };
+    }
+    resolves = resolveResult.resolves;
   }
 
-  const row = timedOut ? null : await getCachedDomain(domain);
+  await upsertDomainCache({
+    domain,
+    resolves,
+    hasMx: mx.hasMx,
+    mxHosts: mx.hosts,
+  });
+
+  const row = await getCachedDomain(domain);
   return {
-    resolves: resolveResult.resolves,
-    hasMx,
-    mxHosts,
+    resolves,
+    hasMx: mx.hasMx,
+    mxHosts: mx.hosts,
     isCatchAll: row?.isCatchAll ?? null,
-    timedOut,
+    timedOut: false,
   };
 }
 
@@ -344,6 +407,7 @@ export async function getDomainDnsInfo(domain: string): Promise<{
   hasMx: boolean;
   mxHosts: string[];
   isCatchAll: boolean | null;
+  timedOut?: boolean;
 }> {
   return getDomainDns(domain);
 }

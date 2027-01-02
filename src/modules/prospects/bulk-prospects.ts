@@ -50,8 +50,25 @@ export async function runBulkProspectAction(
     return { ok: false, error: `Max ${MAX_IDS} ids per request.` };
   }
 
-  if (input.action === "soft_delete" && session.role !== "ADMIN") {
-    return { ok: false, error: "Admin only" };
+  const { can } = await import("@/lib/access");
+  const { PERMISSIONS } = await import("@/lib/permissions");
+  if (input.action === "soft_delete" && !(await can(session, PERMISSIONS.PROSPECTS_DELETE))) {
+    return { ok: false, error: "You don't have access. Ask your admin." };
+  }
+  if (input.action === "assign") {
+    const assignAny = await can(session, PERMISSIONS.PROSPECTS_ASSIGN_ANY);
+    const assignSelf = await can(session, PERMISSIONS.PROSPECTS_ASSIGN_SELF);
+    if (!assignAny && !(assignSelf && input.value === session.id)) {
+      return { ok: false, error: "You don't have access. Ask your admin." };
+    }
+  }
+  if (
+    (input.action === "set_status" ||
+      input.action === "add_campaign" ||
+      input.action === "cell_updates") &&
+    !(await can(session, PERMISSIONS.PROSPECTS_EDIT))
+  ) {
+    return { ok: false, error: "You don't have access. Ask your admin." };
   }
   if (input.action === "cell_updates") {
     const updates = input.updates;

@@ -1,7 +1,6 @@
 "use client";
 
-import type { ImportDto } from "@/components/imports/import-wizard";
-import { ImportLiveProgressPanel } from "@/components/imports/import-live-progress";
+import type { ImportDto } from "@/components/imports/import-dto";
 import { ImportUploadQueue } from "@/components/imports/upload-queue";
 import {
   collectFilesFromDataTransfer,
@@ -11,7 +10,6 @@ import { IMPORT_BATCH_MAX_ROWS_WARN } from "@/modules/imports/batch-limits";
 import { takePendingFiles } from "@/lib/import-pending-file-store";
 import { toast } from "@/lib/toast";
 import type { QueuedUploadItem } from "@/components/imports/upload-queue";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 function formatBytes(n: number) {
@@ -43,16 +41,13 @@ function fileStatusLabel(
 
 export function ImportBatchUpload({
   imp,
-  onUpdate,
-  onRefresh,
   allowAddMore,
 }: {
   imp: ImportDto;
-  onUpdate: (v: ImportDto) => void;
-  onRefresh: () => Promise<void>;
+  onUpdate?: (v: ImportDto) => void;
+  onRefresh?: () => Promise<void>;
   allowAddMore: boolean;
 }) {
-  const router = useRouter();
   const queueRef = useRef<ImportUploadQueue | null>(null);
   const [queueItems, setQueueItems] = useState<QueuedUploadItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
@@ -82,23 +77,41 @@ export function ImportBatchUpload({
   }, [imp.files]);
 
   const batchProgress = useMemo(() => {
-    const q = queueRef.current?.getBatchProgress() ?? { loaded: 0, total: 0 };
-    const serverBytes = imp.files.reduce(
-      (s, f) => s + Number(f.sizeBytes),
+    const queuedOnly = queueItems.filter(
+      (item) => !item.fileId && !imp.files.some((f) => f.originalName === item.file.name),
+    );
+    let total = queuedOnly.reduce((s, item) => s + item.file.size, 0);
+    let loaded = queuedOnly.reduce(
+      (s, item) => s + Math.round((item.progress / 100) * item.file.size),
       0,
     );
-    const total = Math.max(q.total, serverBytes);
+    for (const file of imp.files) {
+      const size = Number(file.sizeBytes);
+      total += size;
+      const queued = queueItems.find(
+        (item) => item.fileId === file.id || item.file.name === file.originalName,
+      );
+      if (file.status === "UPLOADING") {
+        const chunkPct =
+          file.totalChunks > 0
+            ? file.receivedChunks.length / file.totalChunks
+            : (queued?.progress ?? 0) / 100;
+        loaded += Math.round(chunkPct * size);
+      } else if (file.status === "FAILED" && queued?.status === "uploading") {
+        loaded += Math.round(((queued.progress ?? 0) / 100) * size);
+      } else {
+        loaded += size;
+      }
+    }
+    const complete = total > 0 && loaded >= total;
     return {
-      loaded: q.loaded,
+      loaded: complete ? total : loaded,
       total,
-      pct: total ? Math.round((q.loaded / total) * 100) : 0,
+      pct: total ? (complete ? 100 : Math.round((loaded / total) * 100)) : 0,
+      complete,
       queued: queueItems.length,
     };
   }, [queueItems, imp.files]);
-
-  const readyCount = imp.files.filter(
-    (f) => f.status === "ANALYZED" && f.sheets.length > 0,
-  ).length;
 
   const ingestFiles = useCallback(
     async (files: File[], skippedNote: string | null) => {
@@ -122,20 +135,6 @@ export function ImportBatchUpload({
     await ingestFiles(collected.files, summarizeSkipped(collected.skipped));
   }
 
-  async function continueToMapping() {
-    const res = await fetch(`/api/imports/${imp.id}/continue-mapping`, {
-      method: "POST",
-    });
-    if (!res.ok) {
-      const err = await res.json();
-      toast.error(err.error ?? "Could not continue");
-      return;
-    }
-    const data = (await res.json()) as { import: ImportDto };
-    onUpdate(data.import);
-    await onRefresh();
-  }
-
   const largeBatch =
     imp.totalRows >= IMPORT_BATCH_MAX_ROWS_WARN ||
     imp.files.reduce((s, f) => s + f.sheets.reduce((t, sh) => t + sh.rowCount, 0), 0) >=
@@ -151,8 +150,6 @@ export function ImportBatchUpload({
 
   return (
     <div className="space-y-4">
-      <h2 className="text-sm font-semibold">Upload files</h2>
-
       <div ref={liveRef} className="sr-only" aria-live="polite" aria-atomic />
 
       {resumeBanner.length ? (
@@ -167,10 +164,6 @@ export function ImportBatchUpload({
           This batch is very large — validation may take a while. You can leave this
           page; progress continues in the background.
         </p>
-      ) : null}
-
-      {imp.liveProgress ? (
-        <ImportLiveProgressPanel live={imp.liveProgress} status={imp.status} />
       ) : null}
 
       {allowAddMore ? (
@@ -248,8 +241,9 @@ export function ImportBatchUpload({
           <div className="mb-1 flex justify-between text-xs text-muted-foreground">
             <span>Batch upload</span>
             <span>
-              {formatBytes(batchProgress.loaded)} / {formatBytes(batchProgress.total)} (
-              {batchProgress.pct}%)
+              {batchProgress.complete
+                ? `${formatBytes(batchProgress.total)} uploaded`
+                : `${formatBytes(batchProgress.loaded)} / ${formatBytes(batchProgress.total)} (${batchProgress.pct}%)`}
             </span>
           </div>
           <div className="h-2 overflow-hidden rounded bg-muted">
@@ -319,26 +313,6 @@ export function ImportBatchUpload({
         })}
       </ul>
 
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={readyCount < 1}
-          onClick={() => void continueToMapping()}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-40"
-        >
-          Continue to mapping
-          {readyCount > 0 ? ` (${readyCount} ready)` : ""}
-        </button>
-        {imp.status === "MAPPING" ? (
-          <button
-            type="button"
-            className="text-sm text-muted-foreground hover:underline"
-            onClick={() => router.push(`/imports/${imp.id}`)}
-          >
-            Back to map step
-          </button>
-        ) : null}
-      </div>
     </div>
   );
 }

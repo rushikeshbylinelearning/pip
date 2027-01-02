@@ -1,17 +1,38 @@
+import type { SessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { prospectVisibilityWhere } from "@/modules/prospects/service";
 import { Prisma } from "@prisma/client";
 
-export async function listCampaignsWithStats() {
+export async function listCampaignsWithStats(session: SessionUser) {
+  const access = session.access ?? (await (await import("@/lib/access")).loadAccess(session.id));
   const campaigns = await prisma.campaign.findMany({
+    where:
+      access &&
+      !access.isAdmin &&
+      access.visibility.mode === "CUSTOM" &&
+      access.visibility.campaignIds.length
+        ? { id: { in: access.visibility.campaignIds } }
+        : access &&
+            !access.isAdmin &&
+            access.visibility.mode === "CUSTOM" &&
+            !access.visibility.campaignIds.length &&
+            (access.visibility.organizationIds.length ||
+              access.visibility.countries.length)
+          ? { id: "00000000-0000-0000-0000-000000000000" }
+          : undefined,
     orderBy: [{ active: "desc" }, { name: "asc" }],
   });
 
   const ids = campaigns.map((c) => c.id);
   if (!ids.length) return [];
 
+  const visibility = await prospectVisibilityWhere(session);
   const counts = await prisma.campaignProspect.groupBy({
     by: ["campaignId"],
-    where: { campaignId: { in: ids } },
+    where: {
+      campaignId: { in: ids },
+      prospect: { deletedAt: null, ...visibility },
+    },
     _count: { prospectId: true },
   });
   const lastActs = await prisma.$queryRaw<

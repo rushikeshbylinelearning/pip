@@ -16,7 +16,6 @@ const BATCH_SIZE = 100;
 
 export type VerifyEmailsJobPayload = {
   userId: string;
-  role: SessionUser["role"];
   filter?: ProspectGridFilter & {
     filterModel?: Record<string, unknown>;
     sortModel?: ProspectGridFilter["sortModel"];
@@ -29,15 +28,6 @@ export type VerifyEmailsJobPayload = {
   creditsSpent?: number;
   stoppedReason?: string | null;
 };
-
-function sessionFromPayload(p: VerifyEmailsJobPayload): SessionUser {
-  return {
-    id: p.userId,
-    email: "",
-    name: "",
-    role: p.role,
-  };
-}
 
 export async function estimateVerifyJob(
   session: SessionUser,
@@ -77,6 +67,27 @@ export async function startVerifyEmailsJob(
     estimatedCredits?: number;
   },
 ): Promise<string> {
+  let prospectEmailIds = input.prospectEmailIds ?? null;
+  if (prospectEmailIds?.length) {
+    const { prospectVisibilityWhere } = await import("@/modules/prospects/service");
+    const visibility = await prospectVisibilityWhere(session);
+    const allowed = await prisma.prospectEmail.findMany({
+      where: {
+        id: { in: prospectEmailIds },
+        prospect: { deletedAt: null, ...visibility },
+      },
+      select: { id: true },
+    });
+    const allowedSet = new Set(allowed.map((r) => r.id));
+    prospectEmailIds = prospectEmailIds.filter((id) => allowedSet.has(id));
+  }
+
+  let prospectIds = input.prospectIds ?? null;
+  if (prospectIds?.length) {
+    const { filterVisibleProspectIds } = await import("@/modules/prospects/service");
+    prospectIds = await filterVisibleProspectIds(session, prospectIds);
+  }
+
   const job = await prisma.backgroundJob.create({
     data: {
       type: JOB_VERIFY_EMAILS,
@@ -84,10 +95,9 @@ export async function startVerifyEmailsJob(
       total: input.total,
       payload: {
         userId: session.id,
-        role: session.role,
         filter: input.filter ?? null,
-        prospectEmailIds: input.prospectEmailIds ?? null,
-        prospectIds: input.prospectIds ?? null,
+        prospectEmailIds,
+        prospectIds,
         force: input.force ?? false,
         confirmed: input.confirmed ?? false,
         estimatedCredits: input.estimatedCredits ?? null,
@@ -146,7 +156,20 @@ export async function runVerifyEmailsJob(payload: {
   }
 
   const jobId = job.id;
-  const session = sessionFromPayload(data);
+  const { requireJobAccess, ACCESS_REMOVED_MESSAGE } = await import("@/lib/job-session");
+  const { PERMISSIONS } = await import("@/lib/permissions");
+  const access = await requireJobAccess(data.userId, PERMISSIONS.EMAILS_VERIFY);
+  if (!access.ok) {
+    await prisma.backgroundJob.update({
+      where: { id: job.id },
+      data: {
+        status: "FAILED",
+        payload: { ...data, stoppedReason: ACCESS_REMOVED_MESSAGE },
+      },
+    });
+    return;
+  }
+  const session = access.session;
   const settings = await getVerificationSettings();
   const providers = orderedProviders(settings);
   const filter = data.filter ?? undefined;
@@ -180,6 +203,17 @@ export async function runVerifyEmailsJob(payload: {
     let errors = job.errors;
     const startIndex = afterId ? emailIds.indexOf(afterId) + 1 : 0;
     for (let i = Math.max(0, startIndex); i < emailIds.length; i += BATCH_SIZE) {
+      const again = await requireJobAccess(data.userId, PERMISSIONS.EMAILS_VERIFY);
+      if (!again.ok) {
+        await prisma.backgroundJob.update({
+          where: { id: job.id },
+          data: {
+            status: "FAILED",
+            payload: { ...data, stoppedReason: ACCESS_REMOVED_MESSAGE },
+          },
+        });
+        return;
+      }
       const chunk = emailIds.slice(i, i + BATCH_SIZE);
       for (const id of chunk) {
         const res = await processId(id);

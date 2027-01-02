@@ -1,7 +1,7 @@
 import type { SessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getProspectVisibility } from "@/modules/settings/service";
 import { Prisma } from "@prisma/client";
+import { prospectVisibilitySql, visibilityIsRestricted } from "./visibility";
 import type {
   ProspectGridFilter,
   ProspectGridQueryInput,
@@ -168,12 +168,7 @@ export function hasNarrowingFilters(
 }
 
 async function visibilitySql(session: SessionUser): Promise<Prisma.Sql> {
-  if (session.role === "ADMIN") return Prisma.sql``;
-  const visibility = await getProspectVisibility();
-  if (visibility === "ASSIGNED_ONLY") {
-    return Prisma.sql`AND p."assignedToId" = ${session.id}::uuid`;
-  }
-  return Prisma.sql``;
+  return prospectVisibilitySql(session);
 }
 
 function baseFromJoin(): Prisma.Sql {
@@ -541,9 +536,7 @@ export async function queryProspectGrid(
   const offset = Math.max(input.startRow, 0);
 
   const visibility = await visibilitySql(session);
-  const visibilityRestricted =
-    session.role !== "ADMIN" &&
-    (await getProspectVisibility()) === "ASSIGNED_ONLY";
+  const visibilityRestricted = await visibilityIsRestricted(session);
 
   const where = filterSql(input, visibility);
   const orderBy = buildOrderBy(input.sortModel);
@@ -656,7 +649,14 @@ export async function countProspectEmailsForVerification(
   },
 ): Promise<number> {
   if (input.prospectEmailIds?.length) {
-    return input.prospectEmailIds.length;
+    const { prospectVisibilityWhere } = await import("./service");
+    const visibilityWhere = await prospectVisibilityWhere(session);
+    return prisma.prospectEmail.count({
+      where: {
+        id: { in: input.prospectEmailIds },
+        prospect: { deletedAt: null, ...visibilityWhere },
+      },
+    });
   }
   if (input.prospectIds?.length) {
     const { prospectVisibilityWhere } = await import("./service");

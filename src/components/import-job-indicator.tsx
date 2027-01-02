@@ -1,43 +1,12 @@
 "use client";
 
+import { useAppStatus } from "@/components/app-status-provider";
 import { formatImportStageLabel } from "@/lib/import-progress";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-
-import type { ImportLiveProgress } from "@/modules/imports/live-progress";
-
-type RunningImport = {
-  id: string;
-  name: string;
-  status: string;
-  progressPercent: number;
-  currentStage?: string | null;
-  liveProgress?: ImportLiveProgress | null;
-};
 
 export function ImportJobIndicator() {
-  const [running, setRunning] = useState<RunningImport | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    async function poll() {
-      try {
-        const res = await fetch("/api/imports/running");
-        if (!res.ok) return;
-        const data = (await res.json()) as { import: RunningImport | null };
-        if (active) setRunning(data.import);
-      } catch {
-        // ignore
-      }
-    }
-    void poll();
-    const id = setInterval(poll, 2000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, []);
+  const { runningImport: running } = useAppStatus();
 
   if (!running) return null;
 

@@ -1,54 +1,12 @@
-import { Prisma, PrismaClient } from "@prisma/client";
-import { addDbMs, appendLog } from "@/lib/perf-timing";
+import { PrismaClient } from "@prisma/client";
 
 const globalForPrisma = globalThis as unknown as {
-  prisma: ReturnType<typeof createPrismaClient> | undefined;
+  prisma: PrismaClient | undefined;
 };
 
-function createPrismaClient() {
-  const client = new PrismaClient({
-    log: [
-      { emit: "event", level: "query" },
-      { emit: "stdout", level: "error" },
-      { emit: "stdout", level: "warn" },
-    ],
-  });
+export const prisma = globalForPrisma.prisma ?? new PrismaClient();
 
-  client.$on("query", (e: Prisma.QueryEvent) => {
-    appendLog(
-      "queries.jsonl",
-      `${JSON.stringify({
-        t: new Date().toISOString(),
-        durationMs: e.duration,
-        query: e.query,
-        params: e.params,
-      })}\n`,
-    );
-    if (e.duration > 100) {
-      appendLog(
-        "slow-queries.log",
-        `${new Date().toISOString()} ${e.duration}ms\nSQL: ${e.query}\nparams: ${e.params}\n---\n`,
-      );
-    }
-  });
-
-  return client.$extends({
-    query: {
-      async $allOperations({ query, args }) {
-        const start = performance.now();
-        try {
-          return await query(args);
-        } finally {
-          addDbMs(performance.now() - start);
-        }
-      },
-    },
-  });
-}
-
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
-
-/** Matches `$transaction` callbacks on the extended Prisma client from `createPrismaClient`. */
+/** Matches `$transaction` callbacks on the Prisma client. */
 export type DbTransactionClient = Omit<
   typeof prisma,
   "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends"

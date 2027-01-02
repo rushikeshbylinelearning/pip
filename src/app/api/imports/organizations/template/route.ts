@@ -1,9 +1,10 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
 
 export async function GET() {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const wb = new ExcelJS.Workbook();

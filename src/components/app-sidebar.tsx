@@ -84,7 +84,18 @@ function NavLink({
 export function AppSidebar({ user }: { user: SessionUser }) {
   const pathname = usePathname();
   const { collapsed, setCollapsed, hydrated } = useSidebarCollapsed();
-  const isAdmin = user.role === "ADMIN";
+  const permissions = user.permissions ?? [];
+  const canImports = Boolean(user.isAdmin || permissions.includes("imports.view"));
+  const canDuplicates = Boolean(
+    user.isAdmin || permissions.includes("duplicates.view"),
+  );
+  const canUsers = Boolean(user.isAdmin || permissions.includes("users.manage"));
+  const canSettings = Boolean(
+    user.isAdmin ||
+      permissions.includes("settings.manage") ||
+      permissions.includes("users.manage") ||
+      permissions.includes("permissions.manage"),
+  );
 
   const width = collapsed ? "w-14" : "w-60";
 
@@ -130,24 +141,32 @@ export function AppSidebar({ user }: { user: SessionUser }) {
           items={WORKSPACE}
           pathname={pathname}
         />
-        {isAdmin ? (
+        {canImports || canDuplicates ? (
           <NavGroup
             title="Data"
             collapsed={collapsed}
             items={[
-              { href: "/imports", label: "Imports", icon: Upload },
-              { href: "/duplicates", label: "Duplicates", icon: Copy },
+              ...(canImports
+                ? [{ href: "/imports", label: "Imports", icon: Upload }]
+                : []),
+              ...(canDuplicates
+                ? [{ href: "/duplicates", label: "Duplicates", icon: Copy }]
+                : []),
             ]}
             pathname={pathname}
           />
         ) : null}
-        {isAdmin ? (
+        {canUsers || canSettings ? (
           <NavGroup
             title="Admin"
             collapsed={collapsed}
             items={[
-              { href: "/admin/users", label: "Users", icon: UserCircle2 },
-              { href: "/admin/settings", label: "Settings", icon: Settings },
+              ...(canUsers
+                ? [{ href: "/admin/users", label: "Users & access", icon: UserCircle2 }]
+                : []),
+              ...(canSettings
+                ? [{ href: "/admin/settings", label: "Settings", icon: Settings }]
+                : []),
             ]}
             pathname={pathname}
           />

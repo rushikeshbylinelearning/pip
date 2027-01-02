@@ -4,7 +4,10 @@ import { getVerificationSettings } from "@/modules/intelligence/verification-set
 import { JOB_VERIFY_EMAILS } from "@/lib/queue";
 import { monthStart } from "@/modules/intelligence/verification-budget";
 
-export async function getVerificationDashboard(userId?: string) {
+export async function getVerificationDashboard(
+  userId?: string,
+  viewer?: { id: string; role: string },
+) {
   const settings = await getVerificationSettings();
   const budget = await getBudgetSnapshot(settings, userId);
   const since = monthStart();
@@ -22,20 +25,44 @@ export async function getVerificationDashboard(userId?: string) {
   const recentJobs = await prisma.backgroundJob.findMany({
     where: { type: JOB_VERIFY_EMAILS },
     orderBy: { createdAt: "desc" },
-    take: 10,
+    take: 40,
   });
 
-  return {
-    budget,
-    breakdown,
-    recentJobs: recentJobs.map((j) => ({
+  const { canViewJob, jobOwnerUserId, sanitizeJobResult } = await import(
+    "@/lib/job-access"
+  );
+  const visibleJobs = [];
+  for (const j of recentJobs) {
+    const ownerId = jobOwnerUserId(j.payload);
+    if (
+      viewer &&
+      !canViewJob(
+        {
+          id: viewer.id,
+          email: "",
+          name: "",
+          role: viewer.role as "ADMIN" | "SALES",
+        },
+        ownerId,
+      )
+    ) {
+      continue;
+    }
+    visibleJobs.push({
       id: j.id,
       status: j.status,
       total: j.total,
       processed: j.processed,
       errors: j.errors,
       createdAt: j.createdAt.toISOString(),
-      payload: j.payload,
-    })),
+      result: sanitizeJobResult(j.payload),
+    });
+    if (visibleJobs.length >= 10) break;
+  }
+
+  return {
+    budget,
+    breakdown,
+    recentJobs: visibleJobs,
   };
 }

@@ -1,11 +1,12 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { undoOrgMerge } from "@/modules/organizations/merge";
 import { NextResponse } from "next/server";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(_request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.MERGES_UNDO);
   if (auth.response) return auth.response;
   const { id } = await params;
   const result = await undoOrgMerge(auth.session, id);

@@ -1,5 +1,6 @@
 import { OrganizationDetail } from "@/components/organizations/organization-detail";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { pageTitle } from "@/lib/page-titles";
 import type { Metadata } from "next";
@@ -16,7 +17,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function OrganizationDetailPage({ params }: PageProps) {
-  await requireUser();
+  await requirePermission(PERMISSIONS.ORGANIZATIONS_VIEW);
   const { id } = await params;
   return <OrganizationDetail orgId={id} />;
 }

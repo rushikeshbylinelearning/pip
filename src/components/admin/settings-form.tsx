@@ -47,86 +47,112 @@ export function SettingsForm({
         ]}
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-section-title">Visibility</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2">
-          <VisibilityCard
-            title="Everyone sees all prospects"
-            description="Sales users can browse and search the full prospect database."
-            selected={visibility === "ALL"}
-            onSelect={() => setVisibility("ALL")}
-          />
-          <VisibilityCard
-            title="Sales see only assigned"
-            description="Non-admin users only see prospects assigned to them."
-            selected={visibility === "ASSIGNED_ONLY"}
-            onSelect={() => setVisibility("ASSIGNED_ONLY")}
-          />
-          <Button type="button" onClick={() => void onSaveVisibility()} disabled={saving} className="sm:col-span-2 w-fit">
-            {saving ? <Loader2 className="size-4 animate-spin" /> : null}
-            Save visibility
-          </Button>
-        </CardContent>
-      </Card>
-
-      <PaidEnrichmentCard
-        enabled={paidEnrichment}
-        saving={savingPaid}
-        onToggle={setPaidEnrichment}
-        onSave={async () => {
-          setSavingPaid(true);
-          try {
-            await savePaidEnrichment(paidEnrichment);
-            toast.success("Enrichment settings saved");
-          } catch {
-            toast.error("Could not save");
-          } finally {
-            setSavingPaid(false);
-          }
-        }}
-      />
-      {paidEnrichment ? (
-        <>
-          <VerificationSettingsCard />
-          <EnrichmentSettingsCard />
-        </>
-      ) : null}
-      <AiSettingsCard />
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-section-title">Data retention</CardTitle>
-        </CardHeader>
-        <CardContent className="text-table text-muted-foreground">
-          Retention policies are managed at the database level in this release. Contact your
-          operator for export and deletion workflows.
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-section-title">Theme default</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          {(["light", "dark", "system"] as const).map((t) => (
-            <Button
-              key={t}
-              type="button"
-              variant={theme === t ? "default" : "outline"}
-              size="sm"
-              className="capitalize"
-              onClick={() => setTheme(t)}
+      <div className="grid grid-cols-[200px_minmax(0,1fr)] gap-8">
+        <nav className="sticky top-0 h-fit space-y-1 text-sm">
+          {[
+            ["#visibility", "Visibility"],
+            ["#enrichment", "Enrichment"],
+            ["#ai", "AI"],
+            ["#appearance", "Appearance"],
+            ["#retention", "Data retention"],
+          ].map(([href, label]) => (
+            <a
+              key={href}
+              href={href}
+              className="block rounded-md px-3 py-2 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
-              {t}
-            </Button>
+              {label}
+            </a>
           ))}
-          <p className="w-full text-caption text-muted-foreground">
-            Sets your personal appearance preference (also available from the account menu).
-          </p>
-        </CardContent>
-      </Card>
+        </nav>
+
+        <div className="space-y-6">
+          <Card id="visibility">
+            <CardHeader>
+              <CardTitle className="text-section-title">Visibility</CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-2 gap-3">
+              <VisibilityCard
+                title="Everyone sees all prospects"
+                description="Sales users can browse and search the full prospect database."
+                selected={visibility === "ALL"}
+                onSelect={() => setVisibility("ALL")}
+              />
+              <VisibilityCard
+                title="Sales see only assigned"
+                description="Non-admin users only see prospects assigned to them."
+                selected={visibility === "ASSIGNED_ONLY"}
+                onSelect={() => setVisibility("ASSIGNED_ONLY")}
+              />
+              <Button type="button" onClick={() => void onSaveVisibility()} disabled={saving} className="col-span-2 w-fit">
+                {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+                Save visibility
+              </Button>
+            </CardContent>
+          </Card>
+
+          <div id="enrichment" className="space-y-6">
+            <PaidEnrichmentCard
+              enabled={paidEnrichment}
+              saving={savingPaid}
+              onToggle={setPaidEnrichment}
+              onSave={async () => {
+                setSavingPaid(true);
+                try {
+                  await savePaidEnrichment(paidEnrichment);
+                  toast.success("Enrichment settings saved");
+                } catch {
+                  toast.error("Could not save");
+                } finally {
+                  setSavingPaid(false);
+                }
+              }}
+            />
+            {paidEnrichment ? (
+              <div className="grid grid-cols-2 gap-6">
+                <VerificationSettingsCard />
+                <EnrichmentSettingsCard />
+              </div>
+            ) : null}
+          </div>
+          <div id="ai">
+            <AiSettingsCard />
+          </div>
+
+          <Card id="appearance">
+            <CardHeader>
+              <CardTitle className="text-section-title">Theme default</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-2">
+              {(["light", "dark", "system"] as const).map((t) => (
+                <Button
+                  key={t}
+                  type="button"
+                  variant={theme === t ? "default" : "outline"}
+                  size="sm"
+                  className="capitalize"
+                  onClick={() => setTheme(t)}
+                >
+                  {t}
+                </Button>
+              ))}
+              <p className="w-full text-caption text-muted-foreground">
+                Sets your personal appearance preference (also available from the account menu).
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card id="retention">
+            <CardHeader>
+              <CardTitle className="text-section-title">Data retention</CardTitle>
+            </CardHeader>
+            <CardContent className="text-table text-muted-foreground">
+              Retention policies are managed at the database level in this release. Contact your
+              operator for export and deletion workflows.
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </SettingsShell>
   );
 }
@@ -299,7 +325,7 @@ function VerificationSettingsCard() {
           />
           Verify before outreach (default on)
         </label>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3">
           {(
             [
               ["monthlyCreditBudget", "Monthly credit budget"],
@@ -479,7 +505,7 @@ function EnrichmentSettingsCard() {
           />
           Verify before accepting pattern matches
         </label>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3">
           {(
             [
               ["monthlyCreditBudget", "Monthly credit budget"],
@@ -677,7 +703,7 @@ function AiSettingsCard() {
             placeholder="Paste key (never shown again)"
           />
         </label>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3">
           <label className="grid gap-1">
             <span className="text-caption text-muted-foreground">Monthly token budget</span>
             <input

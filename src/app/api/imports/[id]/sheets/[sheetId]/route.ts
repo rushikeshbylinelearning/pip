@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { buildHeaderSignature } from "@/modules/prospects/import-signature";
 import { NextResponse } from "next/server";
@@ -27,7 +28,7 @@ const bodySchema = z.object({
 type Params = { params: Promise<{ id: string; sheetId: string }> };
 
 export async function PATCH(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const { id, sheetId } = await params;
@@ -71,7 +72,7 @@ const copySchema = z.object({
 });
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const { id, sheetId } = await params;

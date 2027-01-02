@@ -39,6 +39,19 @@ describe("generateAllPermutations", () => {
     expect(emails.has("rob-james-ousbey@distilled.net")).toBe(true);
   });
 
+  it("keeps the full hyphenated surname as well as joined and parts", () => {
+    const rows = generateAllPermutations({
+      first: "John",
+      last: "Green-Otero",
+      domain: "austinisd.org",
+    });
+    const emails = new Set(rows.map((r) => r.email));
+    expect(emails.has("john.green-otero@austinisd.org")).toBe(true);
+    expect(emails.has("john.greenotero@austinisd.org")).toBe(true);
+    expect(emails.has("john.green@austinisd.org")).toBe(true);
+    expect(emails.has("john.otero@austinisd.org")).toBe(true);
+  });
+
   it("legacy keys map to templates", () => {
     expect(normalizeStoredPattern("first.last")).toBe("{fn}.{ln}");
     expect(normalizeStoredPattern("flast")).toBe("{fi}{ln}");

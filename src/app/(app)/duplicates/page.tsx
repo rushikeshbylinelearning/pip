@@ -1,8 +1,9 @@
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { DuplicatesPanel } from "@/components/duplicates/duplicates-panel";
 
 export default async function DuplicatesPage() {
-  await requireUser();
+  await requirePermission(PERMISSIONS.DUPLICATES_VIEW);
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4">
       <DuplicatesPanel />

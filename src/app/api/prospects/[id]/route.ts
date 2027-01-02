@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { getProspectGridRowById } from "@/modules/prospects/grid-query";
 import { patchProspect } from "@/modules/prospects/patch-prospect";
 import type { ProspectPatchChanges } from "@/modules/prospects/grid-types";
@@ -26,7 +27,7 @@ const patchSchema = z.object({
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_VIEW);
   if (auth.response) return auth.response;
   const session = auth.session;
 
@@ -39,7 +40,7 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 export async function PATCH(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_EDIT);
   if (auth.response) return auth.response;
   const session = auth.session;
 

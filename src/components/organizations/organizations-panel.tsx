@@ -36,6 +36,8 @@ type JobProgress = {
   errors: number;
 };
 
+const PAGE_SIZES = [50, 100, 200] as const;
+
 export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
   const [q, setQ] = useState("");
   const [catchAll, setCatchAll] = useState(false);
@@ -50,6 +52,13 @@ export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [recomputing, setRecomputing] = useState(false);
+  const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>(50);
+  const filterKey = `${debouncedQ}\0${catchAll}\0${importId}\0${pageSize}`;
+  const [pageState, setPageState] = useState({ filterKey, page: 1 });
+  const page = pageState.filterKey === filterKey ? pageState.page : 1;
+  if (pageState.filterKey !== filterKey) {
+    setPageState({ filterKey, page: 1 });
+  }
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q), 300);
@@ -63,6 +72,8 @@ export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
     if (debouncedQ) search.set("q", debouncedQ);
     if (catchAll) search.set("catchAll", "true");
     if (importId) search.set("importId", importId);
+    search.set("skip", String((page - 1) * pageSize));
+    search.set("take", String(pageSize));
     try {
       const gridRes = await fetch(`/api/organizations/grid?${search}`);
       if (!gridRes.ok) throw new Error("fail");
@@ -77,7 +88,7 @@ export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, [debouncedQ, catchAll, importId]);
+  }, [debouncedQ, catchAll, importId, page, pageSize]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -192,6 +203,20 @@ export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
             >
               Catch-all domains
             </Button>
+            <select
+              className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+              value={pageSize}
+              onChange={(e) =>
+                setPageSize(Number(e.target.value) as (typeof PAGE_SIZES)[number])
+              }
+              aria-label="Organizations per page"
+            >
+              {PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size} per page
+                </option>
+              ))}
+            </select>
           </>
         }
       />
@@ -277,6 +302,45 @@ export function OrganizationsPanel({ isAdmin }: { isAdmin: boolean }) {
           </table>
         </Card>
       )}
+
+      {total > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            Showing {formatNumber((page - 1) * pageSize + 1)}–
+            {formatNumber(Math.min(page * pageSize, total))} of {formatNumber(total)}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || page <= 1}
+              onClick={() =>
+                setPageState({ filterKey, page: Math.max(1, page - 1) })
+              }
+            >
+              Previous
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Page {formatNumber(page)} of {formatNumber(Math.max(1, Math.ceil(total / pageSize)))}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || page * pageSize >= total}
+              onClick={() =>
+                setPageState({
+                  filterKey,
+                  page: page + 1,
+                })
+              }
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

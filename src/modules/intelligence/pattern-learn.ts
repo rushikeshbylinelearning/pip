@@ -237,9 +237,11 @@ export function assignPatternStatuses(input: {
     if (
       newDominant &&
       agg.pattern === newDominant &&
-      status !== "CONFLICTED"
+      status !== "CONFLICTED" &&
+      agg.sampleSize >= 3 &&
+      agg.finalConfidence >= 0.6
     ) {
-      if (agg.finalConfidence >= 0.3) status = "ACTIVE";
+      status = "ACTIVE";
     }
 
     result.set(agg.pattern, { status, notes });

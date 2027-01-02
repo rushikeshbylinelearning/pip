@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { createImport, listImports } from "@/modules/imports/service";
 import { serializeImport } from "@/modules/imports/serialize";
 import { NextResponse } from "next/server";
@@ -14,7 +15,7 @@ const listQuerySchema = z.object({
 });
 
 export async function GET(request: Request) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_VIEW);
   if (auth.response) return auth.response;
 
   const params = Object.fromEntries(new URL(request.url).searchParams);
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
 
   const json = await request.json().catch(() => ({}));

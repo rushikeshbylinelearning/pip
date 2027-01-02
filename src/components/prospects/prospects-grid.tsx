@@ -46,6 +46,7 @@ import {
 } from "./grid-cell-renderers";
 import { ProspectsBulkBar } from "./prospects-bulk-bar";
 import { ProspectsExportDialog } from "./prospects-export-dialog";
+import { AddProspectDialog } from "./add-prospect-dialog";
 import { ProspectsToolbar } from "./prospects-toolbar";
 import { useProspectsSpreadsheet } from "./use-prospects-spreadsheet";
 import type { FilterLookups, GridFiltersState, ProspectRow } from "./prospects-types";
@@ -162,6 +163,7 @@ export function ProspectsGrid({
     run: () => Promise<void>;
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
 
   useEffect(() => {
     setDensity(loadGridDensity());
@@ -451,7 +453,10 @@ export function ProspectsGrid({
   );
 
   const isAdmin = lookups?.isAdmin ?? false;
+  const permissions = lookups?.permissions ?? [];
   const canExport = lookups?.canExport ?? isAdmin;
+  const canImport = isAdmin || permissions.includes("imports.create");
+  const canCreate = isAdmin || permissions.includes("prospects.create");
 
   const { contextMenu, setContextMenu } = spreadsheet;
   useEffect(() => {
@@ -725,7 +730,7 @@ export function ProspectsGrid({
         }
         actions={
           <>
-            {isAdmin ? (
+            {canImport ? (
               <Button variant="outline" size="sm" asChild>
                 <Link href="/imports/new">
                   <Upload className="size-4" />
@@ -746,9 +751,9 @@ export function ProspectsGrid({
               type="button"
               size="sm"
               onClick={() =>
-                isAdmin
-                  ? router.push("/imports/new")
-                  : toast.error("Ask an admin to import prospects or grant access.")
+                canCreate
+                  ? setAddOpen(true)
+                  : toast.error("You don't have access. Ask your admin.")
               }
             >
               <UserPlus className="size-4" />
@@ -812,7 +817,12 @@ export function ProspectsGrid({
           cacheBlockSize={BLOCK_SIZE}
           maxBlocksInCache={8}
           infiniteInitialRowCount={BLOCK_SIZE}
-          rowSelection={{ mode: "multiRow", enableClickSelection: true }}
+          rowSelection={{
+            mode: "multiRow",
+            enableClickSelection: false,
+            checkboxes: false,
+            headerCheckbox: false,
+          }}
           loading={gridLoading}
           singleClickEdit
           stopEditingWhenCellsLoseFocus
@@ -872,10 +882,14 @@ export function ProspectsGrid({
           onCellEditingStopped={onCellEditingStopped}
           onRowClicked={(e) => {
             const target = e.event?.target as HTMLElement | undefined;
-            if (target?.closest("button, a, input")) return;
-            const ev = e.event as MouseEvent | undefined;
-            if (ev?.shiftKey && e.node) {
-              e.node.setSelected(true);
+            const colId = target?.closest("[col-id]")?.getAttribute("col-id") ?? "";
+            if (
+              colId === "select" ||
+              colId === "ag-Grid-SelectionColumn" ||
+              target?.closest(
+                "button, a, input, .ag-selection-checkbox, .ag-checkbox, .ag-checkbox-input",
+              )
+            ) {
               return;
             }
             if (e.data) openProspect(e.data.id);
@@ -1012,6 +1026,15 @@ export function ProspectsGrid({
         confirmLabel="Continue"
         onConfirm={async () => {
           if (bulkConfirm) await bulkConfirm.run();
+        }}
+      />
+
+      <AddProspectDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onCreated={() => {
+          setAddOpen(false);
+          refreshDatasource();
         }}
       />
 

@@ -1,17 +1,31 @@
+import type { SessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { normalizeEmail } from "@/lib/normalize";
 import { learnPatternsForOrgDebounced } from "@/modules/intelligence/learn-debounce";
 import { plausibilityToEmailStatus } from "@/modules/intelligence/candidates";
+import { prospectIsVisible } from "@/modules/prospects/service";
 import type { ProspectEmailProvenance } from "@prisma/client";
+
+async function candidateProspectVisible(
+  session: SessionUser | undefined,
+  prospectId: string,
+): Promise<boolean> {
+  if (!session) return true;
+  return prospectIsVisible(session, prospectId);
+}
 
 export async function rejectCandidate(
   candidateId: string,
+  session?: SessionUser,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const row = await prisma.emailCandidate.findUnique({
     where: { id: candidateId },
     include: { pattern: true, prospect: { select: { organizationId: true } } },
   });
   if (!row) return { ok: false, error: "NOT_FOUND" };
+  if (!(await candidateProspectVisible(session, row.prospectId))) {
+    return { ok: false, error: "NOT_FOUND" };
+  }
   if (row.status === "PROMOTED") return { ok: false, error: "ALREADY_PROMOTED" };
 
   await prisma.emailCandidate.update({
@@ -37,9 +51,12 @@ export async function rejectCandidate(
   return { ok: true };
 }
 
-export async function selectCandidate(candidateId: string) {
+export async function selectCandidate(candidateId: string, session?: SessionUser) {
   const row = await prisma.emailCandidate.findUnique({ where: { id: candidateId } });
   if (!row) return { ok: false as const, error: "NOT_FOUND" };
+  if (!(await candidateProspectVisible(session, row.prospectId))) {
+    return { ok: false as const, error: "NOT_FOUND" };
+  }
   await prisma.emailCandidate.updateMany({
     where: { prospectId: row.prospectId, status: "SELECTED" },
     data: { status: "PROPOSED" },
@@ -80,7 +97,7 @@ export async function promoteCandidateByEmail(input: {
       prospect: { deletedAt: null },
     },
   });
-  if (taken) return { ok: false, error: "Email taken by another prospect" };
+  if (taken) return { ok: false, error: "Email already in use" };
 
   const existingCount = await prisma.prospectEmail.count({
     where: { prospectId: input.prospectId },
@@ -121,12 +138,19 @@ export async function promoteCandidateByEmail(input: {
   return { ok: true, emailId: row.id };
 }
 
-export async function promoteCandidate(candidateId: string, provenance?: ProspectEmailProvenance) {
+export async function promoteCandidate(
+  candidateId: string,
+  provenance?: ProspectEmailProvenance,
+  session?: SessionUser,
+) {
   const row = await prisma.emailCandidate.findUnique({
     where: { id: candidateId },
     include: { pattern: true },
   });
   if (!row) return { ok: false as const, error: "NOT_FOUND" };
+  if (!(await candidateProspectVisible(session, row.prospectId))) {
+    return { ok: false as const, error: "NOT_FOUND" };
+  }
   return promoteCandidateByEmail({
     prospectId: row.prospectId,
     email: row.email,

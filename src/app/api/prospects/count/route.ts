@@ -1,10 +1,11 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { parseProspectGridFilterFromSearchParams } from "@/modules/prospects/grid-parse";
 import { countMatchingProspects } from "@/modules/prospects/grid-query";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_VIEW);
   if (auth.response) return auth.response;
   const session = auth.session;
 

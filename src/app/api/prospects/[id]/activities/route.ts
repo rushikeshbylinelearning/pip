@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { listActivities, logActivity } from "@/modules/activity/service";
 import { getProspectById } from "@/modules/prospects/service";
 import { ActivityType } from "@prisma/client";
@@ -17,7 +18,7 @@ const postSchema = z.object({
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.ACTIVITIES_VIEW);
   if (auth.response) return auth.response;
   const session = auth.session;
   const { id } = await params;
@@ -31,7 +32,7 @@ export async function GET(request: Request, { params }: Params) {
 }
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.ACTIVITIES_CREATE);
   if (auth.response) return auth.response;
   const session = auth.session;
   const { id } = await params;

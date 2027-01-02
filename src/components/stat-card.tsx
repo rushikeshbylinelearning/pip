@@ -2,6 +2,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
 
 export function StatCard({
   label,
@@ -10,6 +11,7 @@ export function StatCard({
   delta,
   icon: Icon,
   loading,
+  href,
   className,
 }: {
   label: string;
@@ -18,10 +20,17 @@ export function StatCard({
   delta?: { value: string; positive?: boolean };
   icon?: LucideIcon;
   loading?: boolean;
+  href?: string;
   className?: string;
 }) {
-  return (
-    <Card className={cn("shadow-none", className)}>
+  const card = (
+    <Card
+      className={cn(
+        "h-full shadow-none",
+        href && "transition-colors hover:border-foreground/15 hover:bg-muted/30",
+        className,
+      )}
+    >
       <CardContent className="flex items-start justify-between gap-3 p-4">
         <div className="min-w-0 space-y-1">
           <p className="text-caption font-medium">{label}</p>
@@ -31,7 +40,7 @@ export function StatCard({
             <p className="font-tabular text-xl font-semibold tracking-tight">{value}</p>
           )}
           {!loading && (subText || delta) ? (
-            <p className="text-caption">
+            <p className="truncate text-caption">
               {delta ? (
                 <span
                   className={cn(
@@ -48,7 +57,11 @@ export function StatCard({
             </p>
           ) : loading ? (
             <Skeleton className="h-3 w-24" />
-          ) : null}
+          ) : (
+            <p className="h-[1.4em] text-caption" aria-hidden>
+              &nbsp;
+            </p>
+          )}
         </div>
         {Icon ? (
           <div className="rounded-lg bg-muted p-2 text-muted-foreground">
@@ -57,5 +70,16 @@ export function StatCard({
         ) : null}
       </CardContent>
     </Card>
+  );
+
+  if (!href || loading) return card;
+
+  return (
+    <Link
+      href={href}
+      className="block h-full rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {card}
+    </Link>
   );
 }

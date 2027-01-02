@@ -1,14 +1,18 @@
-import { requireExportApi } from "@/lib/export-capability";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 
 export async function GET() {
-  const auth = await requireExportApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_EXPORT);
   if (auth.response) return auth.response;
   const session = auth.session;
 
   const rows = await prisma.prospectExport.findMany({
-    where: { userId: session.id },
+    where:
+      session.permissions?.includes("jobs.view_all") || session.access?.isAdmin
+        ? {}
+        : { userId: session.id },
     orderBy: { createdAt: "desc" },
     take: 50,
     include: { user: { select: { name: true } } },

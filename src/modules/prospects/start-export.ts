@@ -52,7 +52,7 @@ export async function startProspectExport(
         status: "PENDING",
         total: resolved.count,
         processed: 0,
-        payload: { format: request.format },
+        payload: { format: request.format, userId: session.id },
       },
     });
 
@@ -81,7 +81,7 @@ export async function startProspectExport(
       {
         exportId: exp.id,
         backgroundJobId: bg.id,
-        session,
+        userId: session.id,
         request,
         ids: resolved.ids,
         filter: resolved.filter,

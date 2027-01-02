@@ -1,5 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import {
   linkDomainWithEvidence,
@@ -11,13 +11,33 @@ import { z } from "zod";
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.ORGANIZATIONS_VIEW);
   if (auth.response) return auth.response;
   const { id } = await params;
+  const org = await prisma.organization.findFirst({
+    where: { id, mergedIntoId: null },
+    select: { id: true },
+  });
+  if (!org) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+  const { prospectVisibilityWhere } = await import("@/modules/prospects/service");
+  const visibility = await prospectVisibilityWhere(auth.session);
   const domains = await prisma.organizationDomain.findMany({
     where: { organizationId: id },
     orderBy: [{ isPrimary: "desc" }, { domain: "asc" }],
-    include: { evidence: { take: 5, orderBy: { createdAt: "desc" } } },
+    include: {
+      evidence: {
+        where: {
+          OR: [
+            { prospectEmailId: null },
+            { prospectEmail: { prospect: { deletedAt: null, ...visibility } } },
+          ],
+        },
+        take: 5,
+        orderBy: { createdAt: "desc" },
+      },
+    },
   });
   return NextResponse.json({ domains });
 }
@@ -28,7 +48,7 @@ const createSchema = z.object({
 });
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.ORGANIZATIONS_MANAGE_DOMAINS);
   if (auth.response) return auth.response;
   const { id } = await params;
   const body = createSchema.safeParse(await request.json());
@@ -69,7 +89,7 @@ export async function POST(request: Request, { params }: Params) {
 const deleteSchema = z.object({ domainId: z.string().uuid() });
 
 export async function DELETE(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.ORGANIZATIONS_MANAGE_DOMAINS);
   if (auth.response) return auth.response;
   const { id } = await params;
   const body = deleteSchema.safeParse(await request.json());

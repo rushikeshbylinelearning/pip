@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { applyProspectEmailAction } from "@/modules/intelligence/prospect-email-verify";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -10,7 +11,7 @@ const bodySchema = z.object({
 type Params = { params: Promise<{ emailId: string }> };
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_VERIFY);
   if (auth.response) return auth.response;
   const session = auth.session;
 

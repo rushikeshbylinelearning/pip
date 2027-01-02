@@ -21,8 +21,11 @@ export async function getWorkerHeartbeatAgeMs(): Promise<number | null> {
 
 export const WORKER_HEARTBEAT_STALE_MS = 2 * 60 * 1000;
 
+export function isWorkerHeartbeatHealthy(ageMs: number | null): boolean {
+  if (ageMs == null) return false;
+  return ageMs <= WORKER_HEARTBEAT_STALE_MS;
+}
+
 export async function isWorkerHealthy(): Promise<boolean> {
-  const age = await getWorkerHeartbeatAgeMs();
-  if (age == null) return false;
-  return age <= WORKER_HEARTBEAT_STALE_MS;
+  return isWorkerHeartbeatHealthy(await getWorkerHeartbeatAgeMs());
 }

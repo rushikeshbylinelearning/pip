@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { getCampaignById, updateCampaign } from "@/modules/campaigns/service";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -12,7 +13,7 @@ const patchSchema = z.object({
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.CAMPAIGNS_VIEW);
   if (auth.response) return auth.response;
   const { id } = await params;
   const campaign = await getCampaignById(id);
@@ -23,7 +24,7 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 export async function PATCH(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.CAMPAIGNS_EDIT);
   if (auth.response) return auth.response;
   const { id } = await params;
   const json = await request.json();

@@ -1,15 +1,13 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { getImportById, startUndoFileJob } from "@/modules/imports/service";
 import { NextResponse } from "next/server";
 
 type Params = { params: Promise<{ id: string; fileId: string }> };
 
 export async function POST(_request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_UNDO);
   if (auth.response) return auth.response;
-  if (auth.session.role !== "ADMIN") {
-    return NextResponse.json({ error: "Admin only" }, { status: 403 });
-  }
 
   const { id, fileId } = await params;
   const imp = await getImportById(id);

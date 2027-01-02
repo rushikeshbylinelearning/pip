@@ -1,14 +1,12 @@
 import { prisma } from "@/lib/db";
-import { beginApiTiming } from "@/lib/perf-timing";
 import {
-  isWorkerHealthy,
+  isWorkerHeartbeatHealthy,
   WORKER_HEARTBEAT_STALE_MS,
   getWorkerHeartbeatAgeMs,
 } from "@/modules/worker/heartbeat";
 import { NextResponse } from "next/server";
 
 export async function GET() {
-  await beginApiTiming();
   let dbOk = false;
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -17,8 +15,8 @@ export async function GET() {
     dbOk = false;
   }
 
-  const workerOk = await isWorkerHealthy();
-  const workerAgeMs = await getWorkerHeartbeatAgeMs();
+  const workerAgeMs = dbOk ? await getWorkerHeartbeatAgeMs() : null;
+  const workerOk = isWorkerHeartbeatHealthy(workerAgeMs);
 
   const ok = dbOk && workerOk;
 

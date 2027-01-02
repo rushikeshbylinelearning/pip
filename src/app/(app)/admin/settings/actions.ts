@@ -1,6 +1,7 @@
 "use server";
 
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   isPaidEnrichmentEnabled,
   setPaidEnrichmentEnabled,
@@ -12,21 +13,21 @@ import {
 } from "@/modules/settings/service";
 
 export async function readVisibility(): Promise<ProspectVisibility> {
-  await requireAdmin();
+  await requirePermission(PERMISSIONS.SETTINGS_MANAGE);
   return getProspectVisibility();
 }
 
 export async function saveVisibility(visibility: ProspectVisibility) {
-  await requireAdmin();
+  await requirePermission(PERMISSIONS.SETTINGS_MANAGE);
   await setProspectVisibility(visibility);
 }
 
 export async function readPaidEnrichment(): Promise<boolean> {
-  await requireAdmin();
+  await requirePermission(PERMISSIONS.SETTINGS_MANAGE);
   return isPaidEnrichmentEnabled();
 }
 
 export async function savePaidEnrichment(enabled: boolean) {
-  await requireAdmin();
+  await requirePermission(PERMISSIONS.SETTINGS_MANAGE);
   await setPaidEnrichmentEnabled(enabled);
 }

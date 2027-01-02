@@ -12,11 +12,37 @@ import {
 export async function runProspectExportJob(payload: {
   exportId: string;
   backgroundJobId?: string;
-  session: SessionUser;
+  userId?: string;
+  session?: SessionUser;
   request: ProspectExportRequest;
   ids?: string[];
   filter?: ProspectExportRequest["filter"];
 }): Promise<void> {
+  const expRow = await prisma.prospectExport.findUnique({
+    where: { id: payload.exportId },
+    select: { userId: true },
+  });
+  const userId = payload.userId ?? payload.session?.id ?? expRow?.userId;
+  const { requireJobAccess, ACCESS_REMOVED_MESSAGE } = await import("@/lib/job-session");
+  const { PERMISSIONS } = await import("@/lib/permissions");
+  const access = userId
+    ? await requireJobAccess(userId, PERMISSIONS.PROSPECTS_EXPORT)
+    : { ok: false as const, message: ACCESS_REMOVED_MESSAGE };
+  if (!access.ok) {
+    await prisma.prospectExport.update({
+      where: { id: payload.exportId },
+      data: { status: "FAILED", errorMessage: ACCESS_REMOVED_MESSAGE },
+    });
+    if (payload.backgroundJobId) {
+      await prisma.backgroundJob.update({
+        where: { id: payload.backgroundJobId },
+        data: { status: "FAILED" },
+      });
+    }
+    return;
+  }
+  const session = access.session;
+
   const exp = await prisma.prospectExport.update({
     where: { id: payload.exportId },
     data: { status: "RUNNING" },
@@ -39,14 +65,14 @@ export async function runProspectExportJob(payload: {
     const rowCount =
       payload.request.format === "XLSX"
         ? await writeXlsxExport(
-            payload.session,
+            session,
             payload.request,
             filePath,
             { ids: payload.ids, filter: payload.filter },
             onProgress,
           )
         : await writeCsvExport(
-            payload.session,
+            session,
             payload.request,
             filePath,
             { ids: payload.ids, filter: payload.filter },
@@ -64,7 +90,7 @@ export async function runProspectExportJob(payload: {
     });
 
     await auditExport(
-      payload.session.id,
+      session.id,
       payload.request.filterSummary,
       rowCount,
       payload.request.format,
@@ -109,11 +135,7 @@ export async function resumeStalledProspectExports(): Promise<void> {
       });
     }
     const options = (exp.options ?? {}) as Record<string, unknown>;
-    const session = await prisma.user.findUnique({
-      where: { id: exp.userId },
-      select: { id: true, email: true, name: true, role: true },
-    });
-    if (!session) continue;
+    if (!exp.userId) continue;
 
     const request = {
       format: exp.format,
@@ -130,7 +152,7 @@ export async function resumeStalledProspectExports(): Promise<void> {
       {
         exportId: exp.id,
         backgroundJobId: exp.backgroundJobId ?? undefined,
-        session,
+        userId: exp.userId,
         request,
         ids: options.ids as string[] | undefined,
         filter: options.filter as ProspectExportRequest["filter"],

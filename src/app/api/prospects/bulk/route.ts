@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { runBulkProspectAction } from "@/modules/prospects/bulk-prospects";
 import type { ProspectGridFilter } from "@/modules/prospects/grid-types";
 import { ProspectStatus } from "@prisma/client";
@@ -42,7 +43,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.PROSPECTS_EDIT);
   if (auth.response) return auth.response;
   const session = auth.session;
 

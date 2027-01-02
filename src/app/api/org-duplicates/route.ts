@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { listOrgDuplicateCandidates } from "@/modules/organizations/duplicates-service";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -10,7 +11,7 @@ const querySchema = z.object({
 });
 
 export async function GET(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.DUPLICATES_VIEW);
   if (auth.response) return auth.response;
   const parsed = querySchema.safeParse(
     Object.fromEntries(new URL(request.url).searchParams),

@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { startEnrichProspectsJob } from "@/modules/intelligence/enrich-job";
 import { estimateEnrichCredits } from "@/modules/intelligence/enrich";
 import { listProspectIdsForFilter } from "@/modules/prospects/grid-query";
@@ -13,7 +14,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_ENRICH);
   if (auth.response) return auth.response;
   const json = await request.json();
   const parsed = bodySchema.safeParse(json);
@@ -21,7 +22,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
   let ids = parsed.data.prospectIds ?? [];
-  if (!ids.length && parsed.data.filter) {
+  if (ids.length) {
+    const { filterVisibleProspectIds } = await import("@/modules/prospects/service");
+    ids = await filterVisibleProspectIds(auth.session, ids);
+  } else if (parsed.data.filter) {
     ids = await listProspectIdsForFilter(
       auth.session,
       parsed.data.filter as ProspectGridFilter,

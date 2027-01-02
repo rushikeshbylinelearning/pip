@@ -1,5 +1,6 @@
 import { EmailIntelligencePanel } from "@/components/email-intelligence/email-intelligence-panel";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { pageTitle } from "@/lib/page-titles";
 import type { Metadata } from "next";
 
@@ -12,7 +13,7 @@ type PageProps = {
 export default async function EmailIntelligencePage({
   searchParams,
 }: PageProps) {
-  await requireUser();
+  await requirePermission(PERMISSIONS.EMAILS_FIND);
   const sp = await searchParams;
   const initialTab =
     sp.tab === "bulk" || sp.tab === "verification" || sp.tab === "accuracy"

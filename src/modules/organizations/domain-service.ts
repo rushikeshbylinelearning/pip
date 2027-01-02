@@ -356,22 +356,30 @@ export async function linkWebsiteDomainForOrg(
 export async function checkOrganizationDomainsBatch(
   domains: string[],
 ): Promise<number> {
+  const unique = [...new Set(domains.map((d) => d.toLowerCase()))];
+  const concurrency = 6;
   let updated = 0;
-  for (const domain of domains) {
-    const d = domain.toLowerCase();
-    const info = await getDomainDnsInfo(d);
-    const provider = detectMxProvider(info.mxHosts);
-    const cacheCatchAll = info.isCatchAll ?? null;
-    await prisma.organizationDomain.updateMany({
-      where: { domain: d },
-      data: {
-        hasMx: info.hasMx,
-        mxProvider: provider,
-        isCatchAll: cacheCatchAll,
-        lastCheckedAt: new Date(),
-      },
-    });
-    updated += 1;
+  for (let i = 0; i < unique.length; i += concurrency) {
+    const slice = unique.slice(i, i + concurrency);
+    const results = await Promise.all(
+      slice.map(async (d) => {
+        const info = await getDomainDnsInfo(d);
+        if (info.timedOut) return 0;
+        const provider = detectMxProvider(info.mxHosts);
+        const cacheCatchAll = info.isCatchAll ?? null;
+        await prisma.organizationDomain.updateMany({
+          where: { domain: d },
+          data: {
+            hasMx: info.hasMx,
+            mxProvider: provider,
+            isCatchAll: cacheCatchAll,
+            lastCheckedAt: new Date(),
+          },
+        });
+        return 1;
+      }),
+    );
+    updated += results.reduce((sum, n) => sum + n, 0);
   }
   return updated;
 }

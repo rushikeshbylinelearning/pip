@@ -1,29 +1,10 @@
 "use client";
 
+import { useAppStatus } from "@/components/app-status-provider";
 import { AlertTriangle } from "lucide-react";
-import { useEffect, useState } from "react";
 
 export function WorkerOfflineBanner() {
-  const [offline, setOffline] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    async function poll() {
-      try {
-        const res = await fetch("/api/health");
-        const data = (await res.json()) as { worker?: boolean };
-        if (active) setOffline(!data.worker);
-      } catch {
-        if (active) setOffline(true);
-      }
-    }
-    void poll();
-    const id = setInterval(poll, 15_000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, []);
+  const { workerOffline: offline } = useAppStatus();
 
   if (!offline) return null;
 

@@ -1,5 +1,6 @@
 import { ProspectsGrid } from "@/components/prospects/prospects-grid";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { pageTitle } from "@/lib/page-titles";
 import type { Metadata } from "next";
 import { Suspense } from "react";
@@ -11,7 +12,7 @@ type PageProps = {
 };
 
 export default async function ProspectsPage({ searchParams }: PageProps) {
-  const user = await requireUser();
+  const user = await requirePermission(PERMISSIONS.PROSPECTS_VIEW);
   const sp = await searchParams;
   return (
     <div className="flex min-h-0 flex-1 flex-col">

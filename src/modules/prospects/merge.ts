@@ -360,7 +360,9 @@ export async function unmerge(
   | { ok: true }
   | { ok: false; error: "FORBIDDEN" | "NOT_FOUND" | "ALREADY_UNDONE" }
 > {
-  if (session.role !== "ADMIN") {
+  const { can } = await import("@/lib/access");
+  const { PERMISSIONS } = await import("@/lib/permissions");
+  if (!(await can(session, PERMISSIONS.MERGES_UNDO))) {
     return { ok: false, error: "FORBIDDEN" };
   }
 

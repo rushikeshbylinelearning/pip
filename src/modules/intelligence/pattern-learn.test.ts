@@ -47,6 +47,18 @@ describe("assignPatternStatuses", () => {
     expect(statuses.get("first.last")?.status).toBe("STALE");
   });
 
+  it("does not force a 1-sample pattern to ACTIVE", () => {
+    const evidence = [ev("flast", recent)];
+    const aggregates = aggregatePatternEvidence(evidence, recent);
+    const statuses = assignPatternStatuses({
+      aggregates,
+      domainIsLegacy: false,
+      evidence,
+      now: recent,
+    });
+    expect(statuses.get("flast")?.status).toBe("WEAK");
+  });
+
   it("detects CONFLICTED when top two patterns qualify", () => {
     const evidence = [
       ...Array.from({ length: 8 }, () => ev("first.last", recent)),

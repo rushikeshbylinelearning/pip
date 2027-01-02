@@ -1,4 +1,5 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   applyMappingToGroup,
   listMappingGroups,
@@ -11,7 +12,7 @@ import { z } from "zod";
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_VIEW);
   if (auth.response) return auth.response;
   const { id } = await params;
   await syncSheetMappingGroups(id);
@@ -26,7 +27,7 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(request: Request, { params }: Params) {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_CREATE);
   if (auth.response) return auth.response;
   const { id } = await params;
   const json = await request.json();

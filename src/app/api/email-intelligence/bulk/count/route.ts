@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { estimateAiForProspects } from "@/modules/intelligence/ai/estimate";
 import { countForGenerateJob } from "@/modules/intelligence/generate-candidates-job";
 import { listProspectsEligibleForEmailGen } from "@/modules/prospects/grid-query";
@@ -12,7 +13,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_BULK);
   if (auth.response) return auth.response;
   const session = auth.session;
 

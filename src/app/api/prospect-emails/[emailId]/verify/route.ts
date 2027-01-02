@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { isPaidEnrichmentEnabled } from "@/lib/feature-flags";
 import { runVerifyOnProspectEmail } from "@/modules/intelligence/prospect-email-verify";
 import { orderedProviders } from "@/modules/intelligence/providers/verification";
@@ -8,7 +9,7 @@ import { NextResponse } from "next/server";
 type Params = { params: Promise<{ emailId: string }> };
 
 export async function GET() {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_VERIFY);
   if (auth.response) return auth.response;
   if (!(await isPaidEnrichmentEnabled())) {
     return NextResponse.json({ costCredits: 0, provider: "local" });
@@ -22,7 +23,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_VERIFY);
   if (auth.response) return auth.response;
   const session = auth.session;
 

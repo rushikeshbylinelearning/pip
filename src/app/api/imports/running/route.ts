@@ -1,11 +1,12 @@
-import { requireAdminApi } from "@/lib/api-admin";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { computeImportLiveProgress } from "@/modules/imports/live-progress";
 import { getRunningImport } from "@/modules/imports/service";
 import { serializeImport } from "@/modules/imports/serialize";
 import { NextResponse } from "next/server";
 
 export async function GET() {
-  const auth = await requireAdminApi();
+  const auth = await withPermission(PERMISSIONS.IMPORTS_VIEW);
   if (auth.response) return auth.response;
 
   const imp = await getRunningImport();

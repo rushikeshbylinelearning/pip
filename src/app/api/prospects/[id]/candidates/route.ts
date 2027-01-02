@@ -1,4 +1,5 @@
-import { requireUserApi } from "@/lib/api-user";
+import { withPermission } from "@/lib/with-permission";
+import { PERMISSIONS } from "@/lib/permissions";
 import { getProspectById } from "@/modules/prospects/service";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -6,7 +7,7 @@ import { NextResponse } from "next/server";
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  const auth = await requireUserApi();
+  const auth = await withPermission(PERMISSIONS.EMAILS_FIND);
   if (auth.response) return auth.response;
   const { id } = await params;
   const prospect = await getProspectById(auth.session, id);
@@ -17,6 +18,29 @@ export async function GET(_request: Request, { params }: Params) {
     orderBy: { plausibility: "desc" },
     include: { pattern: { select: { pattern: true, matchCount: true, sampleSize: true, status: true } } },
   });
+
+  const takenEmails = rows
+    .filter((r) => r.whyText.startsWith("Taken by "))
+    .map((r) => r.normalizedEmail);
+  const owners = takenEmails.length
+    ? await prisma.prospectEmail.findMany({
+        where: {
+          normalizedEmail: { in: takenEmails },
+          prospect: { deletedAt: null },
+        },
+        select: { normalizedEmail: true, prospectId: true },
+      })
+    : [];
+  const { prospectIsVisible } = await import("@/modules/prospects/service");
+  const visibleOwner = new Map<string, boolean>();
+  for (const owner of owners) {
+    if (owner.prospectId === id) continue;
+    visibleOwner.set(
+      owner.normalizedEmail,
+      await prospectIsVisible(auth.session, owner.prospectId),
+    );
+  }
+
   return NextResponse.json({
     candidates: rows.map((r) => {
       const scores = (r.scores ?? {}) as {
@@ -24,6 +48,11 @@ export async function GET(_request: Request, { params }: Params) {
         evidenceQuality?: number;
         domainConfidence?: number;
       };
+      const takenHidden =
+        r.whyText.startsWith("Taken by ") && visibleOwner.get(r.normalizedEmail) !== true;
+      const whyText = takenHidden
+        ? r.whyText.replace(/^Taken by [^.]*\./, "Taken by another prospect.")
+        : r.whyText;
       return {
         id: r.id,
         email: r.email,
@@ -32,8 +61,8 @@ export async function GET(_request: Request, { params }: Params) {
         plausibility: r.plausibility,
         label: r.label,
         scores: r.scores,
-        why: r.whyText,
-        whyText: r.whyText,
+        why: whyText,
+        whyText,
         evidenceRefs: r.evidenceRefs,
         status: r.status,
         generationMethod: r.generationMethod,

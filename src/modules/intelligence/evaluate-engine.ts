@@ -55,7 +55,8 @@ export async function runEvaluateEngineJob(payload: {
 
   const holdout = await pickHoldout(5000);
   const scoring = await getScoringSettings();
-  const aiRuntime = await getAiRuntime();
+  const aiRuntime = null; // Paid providers and AI stay off until Stage 3.
+  void getAiRuntime;
   const byLabel: Record<string, HitBucket> = {
     LIKELY: emptyBucket(),
     POSSIBLE: emptyBucket(),
@@ -188,10 +189,10 @@ export async function runEvaluateEngineJob(payload: {
   });
 }
 
-async function pickHoldout(limit: number) {
-  const confirmed = await prisma.prospectEmail.findMany({
+export async function pickHoldout(limit: number) {
+  const rows = await prisma.prospectEmail.findMany({
     where: {
-      status: { in: ["VALID", "CONFIRMED"] },
+      source: { in: ["IMPORTED", "CONFIRMED"] },
       prospect: { deletedAt: null, organizationId: { not: null } },
     },
     select: {
@@ -214,39 +215,9 @@ async function pickHoldout(limit: number) {
         },
       },
     },
+    orderBy: { id: "asc" },
     take: limit,
   });
-  let rows = confirmed;
-  if (rows.length < 50) {
-    const imported = await prisma.prospectEmail.findMany({
-      where: {
-        source: "IMPORTED",
-        prospect: { deletedAt: null, organizationId: { not: null } },
-      },
-      select: {
-        email: true,
-        prospectId: true,
-        prospect: {
-          select: {
-            firstName: true,
-            lastName: true,
-            organizationId: true,
-            organization: {
-              select: {
-                orgDomains: {
-                  where: { isPrimary: true },
-                  select: { mxProvider: true },
-                  take: 1,
-                },
-              },
-            },
-          },
-        },
-      },
-      take: limit,
-    });
-    rows = imported;
-  }
   return rows.map((r) => ({
     email: r.email,
     prospectId: r.prospectId,
@@ -255,6 +226,87 @@ async function pickHoldout(limit: number) {
     organizationId: r.prospect.organizationId,
     mxProvider: r.prospect.organization?.orgDomains[0]?.mxProvider ?? null,
   }));
+}
+
+export async function evaluateHoldoutAccuracy(options?: {
+  persistRun?: boolean;
+  skipAi?: boolean;
+}): Promise<{
+  runId: string | null;
+  sampleSize: number;
+  top1Hits: number;
+  top3Hits: number;
+  missed: number;
+  top1: number;
+  top3: number;
+}> {
+  const persistRun = options?.persistRun !== false;
+  const skipAi = options?.skipAi !== false;
+  const run = persistRun
+    ? await prisma.engineEvaluationRun.create({
+        data: { kind: "holdout" },
+      })
+    : null;
+  const holdout = await pickHoldout(5000);
+  let top1 = 0;
+  let top3 = 0;
+  let missed = 0;
+  const byLabel: Record<string, HitBucket> = {
+    LIKELY: emptyBucket(),
+    POSSIBLE: emptyBucket(),
+    LOW: emptyBucket(),
+  };
+
+  for (const row of holdout) {
+    const domain = extractDomain(row.email);
+    if (!domain) continue;
+    const candidates = await generateCandidates(
+      {
+        first: row.firstName,
+        last: row.lastName,
+        domain,
+        organizationId: row.organizationId ?? undefined,
+        prospectId: row.prospectId,
+      },
+      { persist: false, excludeEmail: row.email, skipAi },
+    );
+    const rank = rankOfEmail(candidates, row.email);
+    if (rank === 1) top1 += 1;
+    if (rank != null && rank <= 3) top3 += 1;
+    if (rank == null) missed += 1;
+    const label = candidates[0]?.label ?? "LOW";
+    byLabel[label] = recordHit(byLabel[label] ?? emptyBucket(), rank);
+  }
+
+  if (run) {
+    await prisma.engineEvaluationRun.update({
+      where: { id: run.id },
+      data: {
+        finishedAt: new Date(),
+        sampleSize: holdout.length,
+        top1Hits: top1,
+        top3Hits: top3,
+        missed,
+        byLabel: byLabel as unknown as Prisma.InputJsonValue,
+        kind: "holdout",
+        holdoutMeta: {
+          excludeEmail: true,
+          recompute: true,
+          people: holdout.map((h) => h.prospectId),
+        } as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  return {
+    runId: run?.id ?? null,
+    sampleSize: holdout.length,
+    top1Hits: top1,
+    top3Hits: top3,
+    missed,
+    top1: holdout.length ? top1 / holdout.length : 0,
+    top3: holdout.length ? top3 / holdout.length : 0,
+  };
 }
 
 export async function startEvaluateEngineJob(userId: string): Promise<string> {

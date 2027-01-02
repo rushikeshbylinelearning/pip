@@ -1,5 +1,6 @@
 import { ProspectsGrid } from "@/components/prospects/prospects-grid";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { pageTitle } from "@/lib/page-titles";
 import type { Metadata } from "next";
@@ -24,7 +25,7 @@ export default async function CampaignProspectsPage({
   params,
   searchParams,
 }: PageProps) {
-  const user = await requireUser();
+  const user = await requirePermission(PERMISSIONS.CAMPAIGNS_VIEW);
   const { id } = await params;
   const sp = await searchParams;
   const campaign = await prisma.campaign.findUnique({

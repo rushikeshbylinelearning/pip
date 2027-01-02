@@ -166,7 +166,8 @@ registerHandler<{ backgroundJobId: string }>(JOB_EVALUATE_ENGINE, async (payload
 registerHandler<{
   exportId: string;
   backgroundJobId?: string;
-  session: import("@/lib/auth").SessionUser;
+  userId?: string;
+  session?: import("@/lib/auth").SessionUser;
   request: import("@/modules/prospects/export-service").ProspectExportRequest;
   ids?: string[];
   filter?: import("@/modules/prospects/export-service").ProspectExportRequest["filter"];
